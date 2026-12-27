@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">GitNote</string>
+
+    <string name="onboarding_headline">从一个好项目开始。</string>
+    <string name="onboarding_subtitle">欢迎使用 GitNote，发现有趣的开源工具。</string>
+    <string name="onboarding_saved_title">收藏和历史留在本机</string>
+    <string name="onboarding_saved_support">无需登录，随时可以关闭浏览记录。</string>
+    <string name="onboarding_ai_title">由你决定何时使用 AI</string>
+    <string name="onboarding_ai_support">仅在主动请求时向所选服务商发送项目内容。</string>
+    <string name="onboarding_start_as_guest">以游客身份开始</string>
+    <string name="onboarding_connect_github">连接 GitHub</string>
+    <string name="onboarding_art_description">雪山与森林的蓝色风景插画</string>
+
+    <string name="discover_title">发现</string>
+    <string name="discover_placeholder">发现页将在下一阶段接入。</string>
+</resources>

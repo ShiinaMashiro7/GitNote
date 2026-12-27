@@ -1,0 +1,24 @@
+# 本地设计稿、参考 demo 与临时运行文件，不进入 Android 项目仓库。
+/design/
+/demo/
+/.run/
+
+# Android / Gradle
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Local deliverables / screenshots
+/artifacts/
