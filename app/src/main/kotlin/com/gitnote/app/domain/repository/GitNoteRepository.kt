@@ -1,0 +1,149 @@
+package com.gitnote.app.domain.repository
+
+import com.gitnote.app.core.common.AppResult
+import com.gitnote.app.core.model.Account
+import com.gitnote.app.core.model.AiResult
+import com.gitnote.app.core.model.AiTask
+import com.gitnote.app.core.model.AppSettings
+import com.gitnote.app.core.model.Author
+import com.gitnote.app.core.model.AuthorRepoSort
+import com.gitnote.app.core.model.CacheStats
+import com.gitnote.app.core.model.DeviceCode
+import com.gitnote.app.core.model.DevicePollResult
+import com.gitnote.app.core.model.HistoryItem
+import com.gitnote.app.core.model.PageResult
+import com.gitnote.app.core.model.Readme
+import com.gitnote.app.core.model.RepoCard
+import com.gitnote.app.core.model.RepoDetail
+import com.gitnote.app.core.model.Repository
+import com.gitnote.app.core.model.SearchSort
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * GitNote 的唯一数据入口。所有界面通过 ViewModel/UseCase 调用这里；Room 是读取源，
+ * 网络成功后才在事务中写库；凭证只在实现内部读取，不向 UI 暴露。
+ */
+interface GitNoteRepository {
+  // ---- 发现 / 热门 / 搜索 ----
+  /** 观察某查询指定页的本地结果（hidden=1 的仓库已过滤），按页内 position 排序。 */
+  fun observeFeed(query: String, sort: SearchSort, page: Int): Flow<List<RepoCard>>
+
+  /** 网络刷新一页并写库；同一查询并发刷新应合并，force=false 时遵循缓存 TTL。 */
+  suspend fun refreshFeed(
+    query: String,
+    sort: SearchSort,
+    page: Int,
+    force: Boolean = false,
+  ): AppResult<PageResult>
+
+  suspend fun searchUsers(query: String): AppResult<List<Author>>
+
+  suspend fun fetchAuthor(login: String): AppResult<Author>
+
+  /** 作者仓库列表由 /users/{login}/repos 缓存而来；UI 可在已加载页上再做语言/搜索/名称排序。 */
+  fun observeAuthorRepos(login: String, sort: AuthorRepoSort): Flow<List<RepoCard>>
+
+  suspend fun refreshAuthorRepos(
+    login: String,
+    sort: AuthorRepoSort,
+    page: Int,
+    force: Boolean = false,
+  ): AppResult<PageResult>
+
+  // ---- 详情 / 历史 / 更新已读 ----
+  fun observeRepoDetail(repoId: Long): Flow<RepoDetail?>
+
+  suspend fun refreshRepo(repoId: Long, force: Boolean = false): AppResult<Repository>
+
+  /** README 返回 null 表示仓库没有 README（有效结果）；网络失败返回 Failure。 */
+  suspend fun refreshReadme(repoId: Long, force: Boolean = false): AppResult<Readme?>
+
+  /** 成功展示详情后调用：按设置记录历史，并把已检查更新标记为已读。 */
+  suspend fun onDetailOpened(repoId: Long)
+
+  // ---- 本地收藏 / 隐藏 / 历史 ----
+  fun observeSavedRepos(): Flow<List<RepoCard>>
+
+  fun observeStarRepos(): Flow<List<RepoCard>>
+
+  fun observeHiddenRepos(): Flow<List<RepoCard>>
+
+  fun observeHistory(): Flow<List<HistoryItem>>
+
+  suspend fun setSaved(repoId: Long, saved: Boolean): AppResult<Unit>
+
+  suspend fun setHidden(repoId: Long, hidden: Boolean): AppResult<Unit>
+
+  suspend fun removeHistory(repoId: Long)
+
+  suspend fun clearHistory(): AppResult<Unit>
+
+  // ---- 设置 ----
+  fun observeSettings(): Flow<AppSettings>
+
+  suspend fun setOnboardingCompleted(completed: Boolean)
+
+  suspend fun setRecordHistory(enabled: Boolean)
+
+  suspend fun addRecentSearch(query: String)
+
+  suspend fun clearRecentSearches()
+
+  // ---- GitHub 账号 / Device Flow / Star ----
+  fun observeAccount(): Flow<Account?>
+
+  suspend fun startDeviceFlow(): AppResult<DeviceCode>
+
+  suspend fun pollDeviceFlow(deviceCode: String): AppResult<DevicePollResult>
+
+  suspend fun refreshAccount(): AppResult<Account>
+
+  suspend fun logout(): AppResult<Unit>
+
+  /** 登录后按需 GET 对账单个仓库的 Star 状态；未登录返回 Unauthorized。 */
+  suspend fun syncStarStatus(repoId: Long): AppResult<Unit>
+
+  /** 把页面上“已确认 Star 值”改为目标值；成功后返回，失败时保留 failed 状态供重试。 */
+  suspend fun setStar(repoId: Long, target: Boolean): AppResult<Unit>
+
+  /** 重试当前 failed 的目标；无 failed 行返回 Success(Unit)。 */
+  suspend fun retryStar(repoId: Long): AppResult<Unit>
+
+  /** 取消失败重试，回到最后一次服务端确认状态。 */
+  suspend fun cancelStarRetry(repoId: Long)
+
+  /** 打开 Star 页/手动刷新时完整同步 GET /user/starred；部分失败不得删星标或写同步标记。 */
+  suspend fun refreshStarredRepos(force: Boolean = false): AppResult<Unit>
+
+  // ---- 更新检查 ----
+  /** 检查被追踪仓库（本地收藏/已确认 Star）的 commit SHA + README SHA；返回成功检查数量。 */
+  suspend fun refreshUpdates(force: Boolean = false): AppResult<Int>
+
+  // ---- AI ----
+  suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String): AppResult<Unit>
+
+  suspend fun setAiKey(apiKey: String): AppResult<Unit>
+
+  suspend fun removeAiKey()
+
+  /** 按当前模型/端点/README SHA 等查缓存；未命中返回 Success(null)。 */
+  suspend fun findCachedAi(task: AiTask, repoId: Long): AppResult<AiResult?>
+
+  /** 未命中时调用 AI；完整非空成功才缓存。取消/失败/空输出不得写缓存。 */
+  suspend fun generateAi(task: AiTask, repoId: Long): AppResult<AiResult>
+
+  // ---- 缓存 / 个人数据 ----
+  suspend fun clearCaches(): AppResult<Unit>
+
+  /** 清除个人数据：用户表、缓存、DataStore 设置与 Keystore 凭证；实现还必须让 UI 能清 Coil。 */
+  suspend fun clearPersonalData(): AppResult<Unit>
+
+  suspend fun cacheStats(): AppResult<CacheStats>
+}
+
+/** 仅 debug 构建提供的演示数据入口；Release 中不显示、不播种。 */
+interface DemoDataActions {
+  val available: Boolean
+  suspend fun loadDemoData(): AppResult<Unit>
+  suspend fun clearDemoData(): AppResult<Unit>
+}

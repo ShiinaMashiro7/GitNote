@@ -1,0 +1,1041 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "3cdecfbdcfba5ef35dfe959c3c5e1413",
+    "entities": [
+      {
+        "tableName": "github_account",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `github_user_id` INTEGER NOT NULL, `login` TEXT NOT NULL, `display_name` TEXT, `avatar_url` TEXT, `scopes` TEXT NOT NULL DEFAULT '', `authenticated_at` INTEGER NOT NULL, `last_checked_at` INTEGER NOT NULL, `star_list_synced_at` INTEGER, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "githubUserId",
+            "columnName": "github_user_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "login",
+            "columnName": "login",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "display_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "avatarUrl",
+            "columnName": "avatar_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "scopes",
+            "columnName": "scopes",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "authenticatedAt",
+            "columnName": "authenticated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastCheckedAt",
+            "columnName": "last_checked_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "starListSyncedAt",
+            "columnName": "star_list_synced_at",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_github_account_github_user_id",
+            "unique": true,
+            "columnNames": [
+              "github_user_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_github_account_github_user_id` ON `${TABLE_NAME}` (`github_user_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "repo_cache",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`repo_id` INTEGER NOT NULL, `full_name` TEXT NOT NULL COLLATE NOCASE, `owner_login` TEXT NOT NULL, `repo_name` TEXT NOT NULL, `description` TEXT, `language` TEXT, `stargazers_count` INTEGER NOT NULL DEFAULT 0, `forks_count` INTEGER NOT NULL DEFAULT 0, `topics_json` TEXT NOT NULL DEFAULT '[]', `default_branch` TEXT NOT NULL, `html_url` TEXT NOT NULL, `license_spdx` TEXT, `is_archived` INTEGER NOT NULL DEFAULT 0, `cover_url` TEXT, `pushed_at` INTEGER, `created_at` INTEGER, `updated_at` INTEGER, `fetched_at` INTEGER NOT NULL, `etag` TEXT, PRIMARY KEY(`repo_id`))",
+        "fields": [
+          {
+            "fieldPath": "repoId",
+            "columnName": "repo_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fullName",
+            "columnName": "full_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerLogin",
+            "columnName": "owner_login",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "repoName",
+            "columnName": "repo_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "description",
+            "columnName": "description",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "language",
+            "columnName": "language",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stargazersCount",
+            "columnName": "stargazers_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "forksCount",
+            "columnName": "forks_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "topicsJson",
+            "columnName": "topics_json",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'[]'"
+          },
+          {
+            "fieldPath": "defaultBranch",
+            "columnName": "default_branch",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "htmlUrl",
+            "columnName": "html_url",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "licenseSpdx",
+            "columnName": "license_spdx",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isArchived",
+            "columnName": "is_archived",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "coverUrl",
+            "columnName": "cover_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "pushedAt",
+            "columnName": "pushed_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "fetchedAt",
+            "columnName": "fetched_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "etag",
+            "columnName": "etag",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "repo_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_repo_cache_fetched_at",
+            "unique": false,
+            "columnNames": [
+              "fetched_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_repo_cache_fetched_at` ON `${TABLE_NAME}` (`fetched_at`)"
+          },
+          {
+            "name": "uq_repo_cache_full_name_nocase",
+            "unique": true,
+            "columnNames": [
+              "full_name"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `uq_repo_cache_full_name_nocase` ON `${TABLE_NAME}` (`full_name`)"
+          }
+        ]
+      },
+      {
+        "tableName": "readme_cache",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`repo_id` INTEGER NOT NULL, `content_sha` TEXT NOT NULL, `branch` TEXT NOT NULL, `readme_path` TEXT NOT NULL DEFAULT 'README.md', `markdown_text` TEXT NOT NULL, `content_bytes` INTEGER NOT NULL, `is_truncated` INTEGER NOT NULL DEFAULT 0, `fetched_at` INTEGER NOT NULL, `last_used_at` INTEGER NOT NULL, PRIMARY KEY(`repo_id`), FOREIGN KEY(`repo_id`) REFERENCES `repo_cache`(`repo_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "repoId",
+            "columnName": "repo_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contentSha",
+            "columnName": "content_sha",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "branch",
+            "columnName": "branch",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "readmePath",
+            "columnName": "readme_path",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'README.md'"
+          },
+          {
+            "fieldPath": "markdownText",
+            "columnName": "markdown_text",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contentBytes",
+            "columnName": "content_bytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isTruncated",
+            "columnName": "is_truncated",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "fetchedAt",
+            "columnName": "fetched_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastUsedAt",
+            "columnName": "last_used_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "repo_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "uq_readme_cache_repo_sha",
+            "unique": true,
+            "columnNames": [
+              "repo_id",
+              "content_sha"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `uq_readme_cache_repo_sha` ON `${TABLE_NAME}` (`repo_id`, `content_sha`)"
+          },
+          {
+            "name": "idx_readme_cache_last_used_at",
+            "unique": false,
+            "columnNames": [
+              "last_used_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_readme_cache_last_used_at` ON `${TABLE_NAME}` (`last_used_at`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "repo_cache",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "repo_id"
+            ],
+            "referencedColumns": [
+              "repo_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "search_page_cache",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`cache_key` TEXT NOT NULL, `query_text` TEXT NOT NULL, `page` INTEGER NOT NULL, `sort` TEXT NOT NULL, `per_page` INTEGER NOT NULL DEFAULT 24, `total_count` INTEGER, `incomplete_results` INTEGER NOT NULL DEFAULT 0, `fetched_at` INTEGER NOT NULL, `expires_at` INTEGER NOT NULL, PRIMARY KEY(`cache_key`))",
+        "fields": [
+          {
+            "fieldPath": "cacheKey",
+            "columnName": "cache_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "queryText",
+            "columnName": "query_text",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "page",
+            "columnName": "page",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sort",
+            "columnName": "sort",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "perPage",
+            "columnName": "per_page",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "24"
+          },
+          {
+            "fieldPath": "totalCount",
+            "columnName": "total_count",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "incompleteResults",
+            "columnName": "incomplete_results",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "fetchedAt",
+            "columnName": "fetched_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "expiresAt",
+            "columnName": "expires_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "cache_key"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_search_page_cache_expires_at",
+            "unique": false,
+            "columnNames": [
+              "expires_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_search_page_cache_expires_at` ON `${TABLE_NAME}` (`expires_at`)"
+          },
+          {
+            "name": "uq_search_page_cache_query",
+            "unique": true,
+            "columnNames": [
+              "query_text",
+              "page",
+              "sort",
+              "per_page"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `uq_search_page_cache_query` ON `${TABLE_NAME}` (`query_text`, `page`, `sort`, `per_page`)"
+          }
+        ]
+      },
+      {
+        "tableName": "search_page_item",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`cache_key` TEXT NOT NULL, `position` INTEGER NOT NULL, `repo_id` INTEGER NOT NULL, PRIMARY KEY(`cache_key`, `position`), FOREIGN KEY(`cache_key`) REFERENCES `search_page_cache`(`cache_key`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`repo_id`) REFERENCES `repo_cache`(`repo_id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "cacheKey",
+            "columnName": "cache_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "repoId",
+            "columnName": "repo_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "cache_key",
+            "position"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_search_page_item_repo_id",
+            "unique": false,
+            "columnNames": [
+              "repo_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_search_page_item_repo_id` ON `${TABLE_NAME}` (`repo_id`)"
+          },
+          {
+            "name": "uq_search_page_item_repo",
+            "unique": true,
+            "columnNames": [
+              "cache_key",
+              "repo_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `uq_search_page_item_repo` ON `${TABLE_NAME}` (`cache_key`, `repo_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "search_page_cache",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "cache_key"
+            ],
+            "referencedColumns": [
+              "cache_key"
+            ]
+          },
+          {
+            "table": "repo_cache",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "repo_id"
+            ],
+            "referencedColumns": [
+              "repo_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "ai_result_cache",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`cache_key` TEXT NOT NULL, `repo_id` INTEGER NOT NULL, `task_kind` TEXT NOT NULL, `readme_sha` TEXT, `source_sha` TEXT NOT NULL, `target_lang` TEXT NOT NULL, `provider` TEXT NOT NULL, `endpoint_fingerprint` TEXT NOT NULL, `model` TEXT NOT NULL, `prompt_version` INTEGER NOT NULL, `preprocess_version` INTEGER NOT NULL DEFAULT 1, `output_text` TEXT NOT NULL, `tokens_in` INTEGER, `tokens_out` INTEGER, `created_at` INTEGER NOT NULL, `last_used_at` INTEGER NOT NULL, PRIMARY KEY(`cache_key`), FOREIGN KEY(`repo_id`) REFERENCES `repo_cache`(`repo_id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`repo_id`, `readme_sha`) REFERENCES `readme_cache`(`repo_id`, `content_sha`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "cacheKey",
+            "columnName": "cache_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "repoId",
+            "columnName": "repo_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "taskKind",
+            "columnName": "task_kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "readmeSha",
+            "columnName": "readme_sha",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceSha",
+            "columnName": "source_sha",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetLang",
+            "columnName": "target_lang",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "provider",
+            "columnName": "provider",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endpointFingerprint",
+            "columnName": "endpoint_fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "model",
+            "columnName": "model",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "promptVersion",
+            "columnName": "prompt_version",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "preprocessVersion",
+            "columnName": "preprocess_version",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "outputText",
+            "columnName": "output_text",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tokensIn",
+            "columnName": "tokens_in",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "tokensOut",
+            "columnName": "tokens_out",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastUsedAt",
+            "columnName": "last_used_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "cache_key"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_ai_result_cache_repo_task",
+            "unique": false,
+            "columnNames": [
+              "repo_id",
+              "task_kind",
+              "last_used_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_ai_result_cache_repo_task` ON `${TABLE_NAME}` (`repo_id`, `task_kind`, `last_used_at`)"
+          },
+          {
+            "name": "idx_ai_result_cache_last_used_at",
+            "unique": false,
+            "columnNames": [
+              "last_used_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_ai_result_cache_last_used_at` ON `${TABLE_NAME}` (`last_used_at`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "repo_cache",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "repo_id"
+            ],
+            "referencedColumns": [
+              "repo_id"
+            ]
+          },
+          {
+            "table": "readme_cache",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "repo_id",
+              "readme_sha"
+            ],
+            "referencedColumns": [
+              "repo_id",
+              "content_sha"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "local_repo_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`repo_id` INTEGER NOT NULL, `saved` INTEGER NOT NULL DEFAULT 0, `hidden` INTEGER NOT NULL DEFAULT 0, `saved_at` INTEGER, `hidden_at` INTEGER, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`repo_id`), FOREIGN KEY(`repo_id`) REFERENCES `repo_cache`(`repo_id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "repoId",
+            "columnName": "repo_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "saved",
+            "columnName": "saved",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "hidden",
+            "columnName": "hidden",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "savedAt",
+            "columnName": "saved_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "hiddenAt",
+            "columnName": "hidden_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "repo_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_local_repo_state_saved",
+            "unique": false,
+            "columnNames": [
+              "saved",
+              "saved_at"
+            ],
+            "orders": [
+              "ASC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_local_repo_state_saved` ON `${TABLE_NAME}` (`saved` ASC, `saved_at` DESC)"
+          },
+          {
+            "name": "idx_local_repo_state_hidden",
+            "unique": false,
+            "columnNames": [
+              "hidden"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_local_repo_state_hidden` ON `${TABLE_NAME}` (`hidden`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "repo_cache",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "repo_id"
+            ],
+            "referencedColumns": [
+              "repo_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "repo_note",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`note_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `repo_id` INTEGER NOT NULL, `body` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, FOREIGN KEY(`repo_id`) REFERENCES `repo_cache`(`repo_id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "noteId",
+            "columnName": "note_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "repoId",
+            "columnName": "repo_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "body",
+            "columnName": "body",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "note_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_repo_note_repo_created",
+            "unique": false,
+            "columnNames": [
+              "repo_id",
+              "created_at"
+            ],
+            "orders": [
+              "ASC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_repo_note_repo_created` ON `${TABLE_NAME}` (`repo_id` ASC, `created_at` DESC)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "repo_cache",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "repo_id"
+            ],
+            "referencedColumns": [
+              "repo_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "repo_history",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`repo_id` INTEGER NOT NULL, `first_viewed_at` INTEGER NOT NULL, `last_viewed_at` INTEGER NOT NULL, `view_count` INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(`repo_id`), FOREIGN KEY(`repo_id`) REFERENCES `repo_cache`(`repo_id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "repoId",
+            "columnName": "repo_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "firstViewedAt",
+            "columnName": "first_viewed_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastViewedAt",
+            "columnName": "last_viewed_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "viewCount",
+            "columnName": "view_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "repo_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_repo_history_last_viewed",
+            "unique": false,
+            "columnNames": [
+              "last_viewed_at"
+            ],
+            "orders": [
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_repo_history_last_viewed` ON `${TABLE_NAME}` (`last_viewed_at` DESC)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "repo_cache",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "repo_id"
+            ],
+            "referencedColumns": [
+              "repo_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "star_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`repo_id` INTEGER NOT NULL, `is_starred` INTEGER NOT NULL, `pending_target` INTEGER, `sync_status` TEXT NOT NULL, `last_synced_at` INTEGER NOT NULL, `last_attempt_at` INTEGER, `last_error` TEXT, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`repo_id`), FOREIGN KEY(`repo_id`) REFERENCES `repo_cache`(`repo_id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "repoId",
+            "columnName": "repo_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isStarred",
+            "columnName": "is_starred",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pendingTarget",
+            "columnName": "pending_target",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "syncStatus",
+            "columnName": "sync_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSyncedAt",
+            "columnName": "last_synced_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastAttemptAt",
+            "columnName": "last_attempt_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastError",
+            "columnName": "last_error",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "repo_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_star_state_sync_status",
+            "unique": false,
+            "columnNames": [
+              "sync_status",
+              "updated_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_star_state_sync_status` ON `${TABLE_NAME}` (`sync_status`, `updated_at`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "repo_cache",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "repo_id"
+            ],
+            "referencedColumns": [
+              "repo_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "repo_update_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`repo_id` INTEGER NOT NULL, `latest_sha` TEXT, `latest_commit_at` INTEGER, `last_seen_sha` TEXT, `latest_readme_sha` TEXT, `last_seen_readme_sha` TEXT, `last_checked_at` INTEGER, `last_error` TEXT, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`repo_id`), FOREIGN KEY(`repo_id`) REFERENCES `repo_cache`(`repo_id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "repoId",
+            "columnName": "repo_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "latestSha",
+            "columnName": "latest_sha",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "latestCommitAt",
+            "columnName": "latest_commit_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastSeenSha",
+            "columnName": "last_seen_sha",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "latestReadmeSha",
+            "columnName": "latest_readme_sha",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastSeenReadmeSha",
+            "columnName": "last_seen_readme_sha",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastCheckedAt",
+            "columnName": "last_checked_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastError",
+            "columnName": "last_error",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "repo_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_repo_update_state_last_checked_at",
+            "unique": false,
+            "columnNames": [
+              "last_checked_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_repo_update_state_last_checked_at` ON `${TABLE_NAME}` (`last_checked_at`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "repo_cache",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "repo_id"
+            ],
+            "referencedColumns": [
+              "repo_id"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3cdecfbdcfba5ef35dfe959c3c5e1413')"
+    ]
+  }
+}

@@ -1,0 +1,439 @@
+{
+  "source": "design/v2/prototype/app.js",
+  "generatedAt": "2026-12-27",
+  "authors": [
+    {
+      "key": "northlab",
+      "login": "northlab",
+      "displayName": "北屿工作室",
+      "bio": "做些关于天气、风景和日常的小工具。",
+      "avatar": "demo_art_a0"
+    },
+    {
+      "key": "pixelcat",
+      "login": "pixelcat",
+      "displayName": "绒毛像素",
+      "bio": "给工作台添一点像素和好心情。",
+      "avatar": "demo_art_a1"
+    },
+    {
+      "key": "frankie",
+      "login": "frankie",
+      "displayName": "阿橘",
+      "bio": "收集声音和排版灵感。",
+      "avatar": "demo_art_a2"
+    },
+    {
+      "key": "bytekit",
+      "login": "bytekit",
+      "displayName": "ByteKit",
+      "bio": "专注于开发者工具和数据可视化。",
+      "avatar": "demo_art_a3"
+    },
+    {
+      "key": "peach",
+      "login": "peach",
+      "displayName": "桃子汽水",
+      "bio": "在相机和屏幕之间找颜色。",
+      "avatar": "demo_art_a4"
+    },
+    {
+      "key": "moss",
+      "login": "moss",
+      "displayName": "青苔小队",
+      "bio": "记录生活，也记录每一片叶子。",
+      "avatar": "demo_art_a5"
+    },
+    {
+      "key": "waves",
+      "login": "waves",
+      "displayName": "浪花",
+      "bio": "探索用声音整理知识的方法。",
+      "avatar": "demo_art_a6"
+    },
+    {
+      "key": "linyu",
+      "login": "linyu",
+      "displayName": "林屿",
+      "bio": "在开源世界里随便逛逛。",
+      "avatar": "demo_art_a7"
+    }
+  ],
+  "projects": [
+    {
+      "localId": 0,
+      "name": "Daylight",
+      "ownerLogin": "northlab",
+      "art": "demo_art_dawn",
+      "language": "Kotlin",
+      "stars": 12842,
+      "hoursAgo": 3,
+      "tags": [
+        "生活",
+        "设计"
+      ],
+      "caption": "跟着日落换壁纸，把整片晚霞装进口袋",
+      "descriptionEn": "A live wallpaper that follows the local sunrise and sunset.",
+      "descriptionZh": "按日出、黄昏和夜晚自动切换壁纸，支持手动选城市。",
+      "readmeEn": "Pick a city and choose a landscape. The app changes the lighting throughout the day, even offline.",
+      "readmeZh": "选好城市和风景，画面就能随时间变化。离线时也会切换光线。",
+      "requires": "Android 9+",
+      "caution": "定位权限可选，手动选城市也能使用。",
+      "command": "./gradlew assembleDebug",
+      "ranks": [
+        235,
+        801,
+        1969
+      ]
+    },
+    {
+      "localId": 1,
+      "name": "Mochi",
+      "ownerLogin": "pixelcat",
+      "art": "demo_art_mochi",
+      "language": "Python",
+      "stars": 8600,
+      "hoursAgo": 12,
+      "tags": [
+        "趣味",
+        "AI",
+        "工具"
+      ],
+      "caption": "会陪你写代码的像素猫，还能提醒你休息",
+      "descriptionEn": "A tiny pixel companion for your desktop.",
+      "descriptionZh": "用一只桌面像素猫提醒你定时离开屏幕。",
+      "readmeEn": "Choose a pet and set the length of each focus session. You can add a local chat model.",
+      "readmeZh": "可以选择宠物、设置专注时长，还能接入本地对话模型。",
+      "requires": "Python 3.11+",
+      "caution": "对话功能需要另行安装本地模型。",
+      "command": "python -m mochi",
+      "ranks": [
+        408,
+        1240,
+        3040
+      ]
+    },
+    {
+      "localId": 2,
+      "name": "Paletto",
+      "ownerLogin": "peach",
+      "art": "demo_art_paletto",
+      "language": "Swift",
+      "stars": 4930,
+      "hoursAgo": 52,
+      "tags": [
+        "设计",
+        "效率"
+      ],
+      "caption": "从一张照片里，提取一整套好看的配色",
+      "descriptionEn": "Generate a color palette from any photo.",
+      "descriptionZh": "从照片提取主色，导出设计软件可用的色值。",
+      "readmeEn": "Drop in a photo, pin your favorite swatches and export them as CSS variables.",
+      "readmeZh": "拖入照片，锁定常用色块，再导出成 CSS 变量。",
+      "requires": "macOS 13+",
+      "caution": "导出时会把色值转换为 sRGB。",
+      "command": "open Paletto.xcodeproj",
+      "ranks": [
+        581,
+        129,
+        4111
+      ]
+    },
+    {
+      "localId": 3,
+      "name": "Pulse",
+      "ownerLogin": "bytekit",
+      "art": "demo_art_pulse",
+      "language": "Go",
+      "stars": 6700,
+      "hoursAgo": 1,
+      "tags": [
+        "开发",
+        "效率"
+      ],
+      "caption": "实时看懂接口流量，异常请求一眼就能找到",
+      "descriptionEn": "Monitor API traffic with a lightweight local dashboard.",
+      "descriptionZh": "在本地面板查看接口流量与请求耗时。",
+      "readmeEn": "Import a request log and filter the charts by route or response time.",
+      "readmeZh": "导入请求日志，按路径或响应耗时筛选图表。",
+      "requires": "Go 1.22+",
+      "caution": "示例使用本机日志文件。",
+      "command": "go run .",
+      "ranks": [
+        164,
+        568,
+        982
+      ]
+    },
+    {
+      "localId": 4,
+      "name": "Tape",
+      "ownerLogin": "frankie",
+      "art": "demo_art_tape",
+      "language": "Rust",
+      "stars": 3290,
+      "hoursAgo": 73,
+      "tags": [
+        "生活",
+        "趣味"
+      ],
+      "caption": "把本地音乐库变成一台复古磁带机",
+      "descriptionEn": "A cassette player for your local music library.",
+      "descriptionZh": "用磁带界面管理本地专辑和播放列表。",
+      "readmeEn": "Choose an album folder and customize your cassette labels.",
+      "readmeZh": "选择专辑文件夹，自定义磁带标签。",
+      "requires": "Linux / macOS",
+      "caution": "仅支持本地媒体文件。",
+      "command": "cargo run",
+      "ranks": [
+        337,
+        1007,
+        2053
+      ]
+    },
+    {
+      "localId": 5,
+      "name": "Orbit",
+      "ownerLogin": "northlab",
+      "art": "demo_art_orbit",
+      "language": "TypeScript",
+      "stars": 7280,
+      "hoursAgo": 25,
+      "tags": [
+        "趣味",
+        "开发"
+      ],
+      "caption": "可以拖着玩的太阳系，连行星轨道都看得见",
+      "descriptionEn": "Explore planetary orbits in a web browser.",
+      "descriptionZh": "交互式展示行星公转与轨道。",
+      "readmeEn": "Drag to rotate the view, select a planet and change the simulation speed.",
+      "readmeZh": "拖动画面旋转视角，选择行星并改变模拟速度。",
+      "requires": "Node.js 20+",
+      "caution": "画面经过缩放，不能用于精确测量。",
+      "command": "npm run dev",
+      "ranks": [
+        510,
+        1446,
+        3124
+      ]
+    },
+    {
+      "localId": 6,
+      "name": "Waymark",
+      "ownerLogin": "northlab",
+      "art": "demo_art_waymark",
+      "language": "Kotlin",
+      "stars": 2150,
+      "hoursAgo": 45,
+      "tags": [
+        "生活",
+        "效率"
+      ],
+      "caption": "离线记录散步路线，生成你的城市漫游地图",
+      "descriptionEn": "Record a walk and turn it into a route map.",
+      "descriptionZh": "在离线地图上记录路线并导出图片。",
+      "readmeEn": "Download a map before your walk. Hide the start and end points when exporting.",
+      "readmeZh": "出门前下载地图，导出时可以隐藏起点和终点。",
+      "requires": "Android 10+",
+      "caution": "持续定位会增加电量消耗。",
+      "command": "./gradlew assembleDebug",
+      "ranks": [
+        93,
+        335,
+        2150
+      ]
+    },
+    {
+      "localId": 7,
+      "name": "Grove",
+      "ownerLogin": "moss",
+      "art": "demo_art_grove",
+      "language": "Dart",
+      "stars": 943,
+      "hoursAgo": 37,
+      "tags": [
+        "生活"
+      ],
+      "caption": "给阳台上的花草排一份浇水日历",
+      "descriptionEn": "A care calendar for houseplants.",
+      "descriptionZh": "给每盆植物设置独立浇水提醒。",
+      "readmeEn": "Add a plant and adjust watering intervals by season.",
+      "readmeZh": "添加植物，再按季节调整浇水间隔。",
+      "requires": "Flutter 3+",
+      "caution": "提醒需要系统通知权限。",
+      "command": "flutter run",
+      "ranks": [
+        266,
+        774,
+        943
+      ]
+    },
+    {
+      "localId": 8,
+      "name": "Cloudlet",
+      "ownerLogin": "northlab",
+      "art": "demo_art_cloudy",
+      "language": "Kotlin",
+      "stars": 3760,
+      "hoursAgo": 0.5,
+      "tags": [
+        "生活",
+        "设计"
+      ],
+      "caption": "会随天气变色的极简桌面小组件",
+      "descriptionEn": "A home screen widget with colors inspired by the weather.",
+      "descriptionZh": "用桌面小组件展示温度、天气和空气湿度。",
+      "readmeEn": "Pick a city, choose a layout and add the widget to your home screen.",
+      "readmeZh": "选好城市和布局，将组件放到桌面即可。",
+      "requires": "Android 9+",
+      "caution": "获取实时天气需要联网。",
+      "command": "./gradlew assembleDebug",
+      "ranks": [
+        439,
+        1213,
+        2137
+      ]
+    },
+    {
+      "localId": 9,
+      "name": "Glyph",
+      "ownerLogin": "frankie",
+      "art": "demo_art_glyph",
+      "language": "TypeScript",
+      "stars": 5300,
+      "hoursAgo": 96,
+      "tags": [
+        "设计",
+        "开发"
+      ],
+      "caption": "网页字体怎么搭？放在同一页里试一试",
+      "descriptionEn": "Compare font pairings side by side.",
+      "descriptionZh": "在浏览器里对比标题与正文字体。",
+      "readmeEn": "Load local fonts and change the type scale with a slider.",
+      "readmeZh": "加载本地字体，拖动滑块调整字号比例。",
+      "requires": "Node.js 18+",
+      "caution": "使用前请确认字体授权范围。",
+      "command": "npm run dev",
+      "ranks": [
+        22,
+        102,
+        3208
+      ]
+    },
+    {
+      "localId": 10,
+      "name": "Echo",
+      "ownerLogin": "waves",
+      "art": "demo_art_echo",
+      "language": "Python",
+      "stars": 15600,
+      "hoursAgo": 18,
+      "tags": [
+        "AI",
+        "工具",
+        "效率"
+      ],
+      "caption": "一段录音，自动整理成带时间戳的会议笔记",
+      "descriptionEn": "Turn voice recordings into timestamped notes.",
+      "descriptionZh": "把本地录音转成文字，并按说话时间生成摘要。",
+      "readmeEn": "Select a recording and a local model. Review each transcript segment before export.",
+      "readmeZh": "选择录音与本地模型，导出前可逐段核对转写内容。",
+      "requires": "Python 3.10+",
+      "caution": "首次运行需要下载模型。",
+      "command": "python -m echo",
+      "ranks": [
+        195,
+        541,
+        79
+      ]
+    },
+    {
+      "localId": 11,
+      "name": "Mono",
+      "ownerLogin": "peach",
+      "art": "demo_art_mono",
+      "language": "Swift",
+      "stars": 821,
+      "hoursAgo": 125,
+      "tags": [
+        "设计",
+        "生活"
+      ],
+      "caption": "用老相机的色调记录生活，支持批量套用",
+      "descriptionEn": "Film presets for your photo library.",
+      "descriptionZh": "给一组照片批量应用胶片滤镜。",
+      "readmeEn": "Preview the presets and export edited copies to a separate album.",
+      "readmeZh": "预览滤镜，将处理后的副本导出到独立相册。",
+      "requires": "iOS 16+",
+      "caution": "大批量导出需要预留存储空间。",
+      "command": "open Mono.xcodeproj",
+      "ranks": [
+        368,
+        821,
+        821
+      ]
+    },
+    {
+      "localId": 12,
+      "name": "Alpine",
+      "ownerLogin": "northlab",
+      "art": "demo_art_blue",
+      "language": "Rust",
+      "stars": 968,
+      "hoursAgo": 7,
+      "tags": [
+        "开发",
+        "设计"
+      ],
+      "caption": "把海拔数据画成一张雪山插画",
+      "descriptionEn": "Render a mountain landscape from an elevation map.",
+      "descriptionZh": "把海拔文件转换为分层风景图。",
+      "readmeEn": "Select an elevation file and adjust the snow line, shadows and colors.",
+      "readmeZh": "选取高程文件，调整雪线、阴影和山体配色。",
+      "requires": "Rust 1.80+",
+      "caution": "处理大图时内存占用较高。",
+      "command": "cargo run",
+      "ranks": [
+        541,
+        968,
+        968
+      ]
+    },
+    {
+      "localId": 13,
+      "name": "Nocturne",
+      "ownerLogin": "northlab",
+      "art": "demo_art_night",
+      "language": "Python",
+      "stars": 4120,
+      "hoursAgo": 48,
+      "tags": [
+        "AI",
+        "工具",
+        "设计"
+      ],
+      "caption": "离线识别星空照片里的星座",
+      "descriptionEn": "Label constellations in a night sky photo.",
+      "descriptionZh": "用本地模型标注星空照片里的星座。",
+      "readmeEn": "Select a clear photo of the sky. Toggle labels and save a copy.",
+      "readmeZh": "选择一张清晰的夜空照片，切换标注显示，另存副本。",
+      "requires": "Python 3.10+",
+      "caution": "云层较厚时识别可能不准确。",
+      "command": "python -m nocturne",
+      "ranks": [
+        124,
+        308,
+        3292
+      ]
+    }
+  ],
+  "languageColors": {
+    "Kotlin": "#9855ec",
+    "Swift": "#f46a41",
+    "Rust": "#c88765",
+    "Go": "#13aac1",
+    "TypeScript": "#397edd",
+    "Python": "#3275b8",
+    "Dart": "#1bb8a5"
+  }
+}

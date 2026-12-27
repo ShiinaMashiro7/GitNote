@@ -1,0 +1,115 @@
+<resources>
+    <!-- Library（本地收藏 / GitHub Star）与 History（最近看过）共享的文案。
+         前缀 library_ / history_，避免与设计系统（gn_）和其他功能页冲突。 -->
+
+    <!-- ===== Library：来源与顶栏 ===== -->
+    <string name="library_source_saved">本地收藏</string>
+    <string name="library_source_star">GitHub Star</string>
+    <string name="library_action_refresh">刷新</string>
+    <string name="library_refreshing_description">正在刷新</string>
+    <string name="library_account_connected">已连接 @%1$s</string>
+
+    <!-- ===== Library：搜索 ===== -->
+    <string name="library_search_saved_placeholder">搜索本地收藏</string>
+    <string name="library_search_star_placeholder">在 GitHub Star 中搜索</string>
+    <string name="library_search_clear">清除搜索内容</string>
+
+    <!-- ===== Library：筛选与排序 ===== -->
+    <string name="library_filter_all">全部</string>
+    <string name="library_filter_updates">有更新</string>
+    <string name="library_filter_updates_with_count">有更新 %1$d</string>
+    <string name="library_sort_saved_at">最近收藏</string>
+    <string name="library_sort_updated_at">最近更新</string>
+    <string name="library_sort_stars">Star 数量</string>
+    <string name="library_sort_name">项目名称</string>
+    <string name="library_sort_descending">降序</string>
+    <string name="library_sort_ascending">升序</string>
+    <string name="library_sort_open">选择排序方式</string>
+    <string name="library_sort_description">排序，当前%1$s，%2$s</string>
+    <string name="library_sort_option_selected">%1$s · %2$s</string>
+    <string name="library_sort_hint">再次点击当前选项可切换升降序</string>
+
+    <!-- ===== Library：条目 ===== -->
+    <string name="library_repo_open">查看 %1$s</string>
+    <string name="library_repo_open_with_update">查看 %1$s，有更新</string>
+    <string name="library_author_handle">@%1$s</string>
+    <string name="library_author_open">查看作者 %1$s</string>
+    <string name="library_bookmark_add">收藏 %1$s</string>
+    <string name="library_bookmark_remove">取消收藏 %1$s</string>
+    <string name="library_ai_brief">AI 速览</string>
+    <string name="library_ai_brief_for">AI 速览 %1$s</string>
+    <string name="library_update_badge">有更新</string>
+    <string name="library_star_confirmed">已 Star</string>
+    <string name="library_star_pending">正在同步 Star</string>
+    <string name="library_star_failed">Star 操作失败</string>
+
+    <!-- ===== Library：空态 / 无结果 / 游客 ===== -->
+    <string name="library_empty_saved_title">还没有本地收藏</string>
+    <string name="library_empty_saved_message">在发现页轻点书签，就能在这里找到项目。</string>
+    <string name="library_empty_star_title">还没有公开的 Star</string>
+    <string name="library_empty_star_message">可以在项目详情中给仓库加星，或下拉刷新同步。</string>
+    <string name="library_empty_updates_title">已读完所有更新</string>
+    <string name="library_empty_updates_message">有新提交或文档变化时，会在这里提示。</string>
+    <string name="library_empty_search_title">没有匹配的项目</string>
+    <string name="library_empty_search_message">试试其他仓库名、作者名或描述关键词。</string>
+    <string name="library_empty_search_with_updates_message">试试其他关键词，或关闭“有更新”筛选。</string>
+    <string name="library_action_show_all">查看全部</string>
+    <string name="library_action_clear_filters">清除搜索和筛选</string>
+    <string name="library_guest_title">查看你在 GitHub 上的 Star</string>
+    <string name="library_guest_message">连接 GitHub 后可查看已加星的公开仓库。本地收藏一直保留在这台设备上。</string>
+    <string name="library_guest_action">连接 GitHub</string>
+
+    <!-- ===== Library：刷新失败 / 提示 ===== -->
+    <string name="library_error_offline">当前离线，显示已缓存内容</string>
+    <string name="library_error_timeout">刷新超时，显示已缓存内容</string>
+    <string name="library_error_unauthorized">GitHub 登录已失效，请重新连接；当前显示已缓存内容</string>
+    <string name="library_error_rate_limited">请求过于频繁，显示已缓存内容</string>
+    <string name="library_error_http">刷新失败，显示已缓存内容</string>
+    <string name="library_error_generic">刷新失败，显示已缓存内容</string>
+    <string name="library_error_offline_retry">当前离线，无法刷新列表，请检查网络后重试</string>
+    <string name="library_error_timeout_retry">刷新超时，请检查网络后重试</string>
+    <string name="library_error_unauthorized_retry">GitHub 登录已失效，请重新连接后重试</string>
+    <string name="library_error_rate_limited_retry">请求过于频繁，请稍后重试</string>
+    <string name="library_error_http_retry">刷新失败，请稍后重试</string>
+    <string name="library_error_generic_retry">刷新失败，请稍后重试</string>
+    <string name="library_notice_save_failed">收藏状态更新失败，请稍后重试</string>
+
+    <!-- ===== Library：相对时间 ===== -->
+    <string name="library_time_just_now">刚刚</string>
+    <string name="library_time_minutes">%1$d 分钟前</string>
+    <string name="library_time_hours">%1$d 小时前</string>
+    <string name="library_time_yesterday">昨天</string>
+    <string name="library_time_days">%1$d 天前</string>
+    <string name="library_time_date">%1$d月%2$d日</string>
+    <string name="library_time_date_year">%1$d年%2$d月%3$d日</string>
+
+    <!-- ===== History：最近看过 ===== -->
+    <string name="history_title">最近看过</string>
+    <string name="history_action_clear">清空</string>
+    <string name="history_action_delete">删除 %1$s</string>
+    <string name="history_repo_open">查看 %1$s</string>
+    <string name="history_meta">%1$s · 看过 %2$d 次</string>
+    <string name="history_empty_title">暂无浏览记录</string>
+    <string name="history_empty_message">浏览过的项目会出现在这里。</string>
+    <string name="history_paused_banner">浏览历史已暂停记录，已有记录会保留</string>
+
+    <!-- ===== History：清空确认 ===== -->
+    <string name="history_clear_dialog_title">清空最近看过？</string>
+    <string name="history_clear_dialog_message">最近搜索和收藏会保留，浏览记录将全部删除。</string>
+    <string name="history_clear_dialog_confirm">全部清空</string>
+    <string name="history_clear_dialog_cancel">取消</string>
+
+    <!-- ===== History：提示 ===== -->
+    <string name="history_load_failed">浏览记录加载失败，请稍后重试</string>
+    <string name="history_notice_delete_failed">删除失败，请稍后重试</string>
+    <string name="history_notice_clear_failed">清空失败，请稍后重试</string>
+
+    <!-- ===== History：相对时间 ===== -->
+    <string name="history_time_just_now">刚刚</string>
+    <string name="history_time_minutes">%1$d 分钟前</string>
+    <string name="history_time_hours">%1$d 小时前</string>
+    <string name="history_time_yesterday">昨天</string>
+    <string name="history_time_days">%1$d 天前</string>
+    <string name="history_time_date">%1$d月%2$d日</string>
+    <string name="history_time_date_year">%1$d年%2$d月%3$d日</string>
+</resources>

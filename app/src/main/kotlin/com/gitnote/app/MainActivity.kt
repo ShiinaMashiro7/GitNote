@@ -10,6 +10,7 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    setContent { GitNoteApp() }
+    val container = (application as GitNoteApplication).container
+    setContent { GitNoteApp(container) }
   }
 }

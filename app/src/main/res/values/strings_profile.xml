@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 我的 / Profile -->
+    <string name="profile_guest_name">游客</string>
+    <string name="profile_guest_subtitle">仅使用本机数据</string>
+    <string name="profile_connect_github">连接 GitHub</string>
+    <string name="profile_manage_github">管理账号</string>
+    <string name="profile_avatar_description">%1$s 的头像</string>
+    <string name="profile_avatar_guest_description">游客头像</string>
+
+    <string name="profile_stat_saved">本地收藏</string>
+    <string name="profile_stat_history">最近看过</string>
+    <string name="profile_stat_ai">AI 速览</string>
+    <string name="profile_stat_open_saved">查看本地收藏</string>
+    <string name="profile_stat_open_history">查看最近看过</string>
+    <string name="profile_stat_open_ai">查看 AI 服务与缓存统计</string>
+
+    <string name="profile_section_browse">浏览</string>
+    <string name="profile_section_preferences">偏好设置</string>
+    <string name="profile_section_local_data">本地数据</string>
+    <string name="profile_section_demo">演示数据</string>
+
+    <string name="profile_row_history">最近看过</string>
+    <string name="profile_row_hidden">已隐藏项目</string>
+    <string name="profile_row_star">GitHub Star</string>
+    <string name="profile_row_ai">AI 服务</string>
+    <string name="profile_row_record_history">记录浏览历史</string>
+    <string name="profile_row_clear_cache">清理缓存</string>
+    <string name="profile_row_refresh_stats">刷新统计</string>
+    <string name="profile_row_clear_personal">清除个人数据</string>
+
+    <string name="profile_hint_item_count">%1$d 个项目</string>
+    <string name="profile_hint_count">%1$d 个</string>
+    <string name="profile_hint_star_disconnected">未连接</string>
+    <string name="profile_hint_ai_not_configured">未配置</string>
+    <string name="profile_hint_stats_refresh">刷新缓存占用</string>
+    <string name="profile_hint_stats_loading">读取中…</string>
+    <string name="profile_hint_stats_retry">点击重试</string>
+    <string name="profile_hint_unknown">—</string>
+
+    <string name="profile_size_bytes">%1$d B</string>
+    <string name="profile_size_kb">%1$s KB</string>
+    <string name="profile_size_mb">%1$s MB</string>
+    <string name="profile_size_gb">%1$s GB</string>
+
+    <string name="profile_stats_error">无法读取缓存统计：%1$s</string>
+    <string name="profile_privacy_note">收藏、历史与偏好只保存在这台设备上。连接 GitHub 仅申请 public_repo 权限。</string>
+    <string name="profile_demo_help">演示数据使用样例项目，便于在没有网络或尚未连接 GitHub 时查看完整界面。演示数据只保存在本机，可随时清除。</string>
+    <string name="profile_demo_load">载入演示数据</string>
+    <string name="profile_demo_clear">清除演示数据</string>
+
+    <!-- 通用操作 -->
+    <string name="profile_action_cancel">取消</string>
+    <string name="profile_action_ok">知道了</string>
+    <string name="profile_action_retry">重试</string>
+
+    <!-- 清理缓存确认 -->
+    <string name="profile_dialog_cache_title">清理本地缓存？</string>
+    <string name="profile_dialog_cache_message">将移除缓存的仓库、README、搜索页以及 AI 速览与译文缓存。本地收藏、隐藏、历史与设置会保留。</string>
+    <string name="profile_dialog_cache_confirm">清理缓存</string>
+
+    <!-- 清除个人数据确认 -->
+    <string name="profile_dialog_personal_title">清除全部个人数据？</string>
+    <string name="profile_dialog_personal_message">将退出账号并清除本机收藏、隐藏、浏览记录、搜索、AI 设置、缓存与凭证。GitHub 上的 Star 不受影响。此操作无法撤销，确认后会返回欢迎页。</string>
+    <string name="profile_dialog_personal_confirm">确认清除</string>
+
+    <!-- 清除演示数据确认 -->
+    <string name="profile_dialog_demo_clear_title">清除演示数据？</string>
+    <string name="profile_dialog_demo_clear_message">将清除由演示数据载入的样例项目。你自己的收藏、历史与设置不受影响。</string>
+    <string name="profile_dialog_demo_clear_confirm">清除演示数据</string>
+
+    <!-- 操作结果 -->
+    <string name="profile_notice_cache_cleared_title">缓存已清理</string>
+    <string name="profile_notice_cache_cleared_message">本地缓存已移除，收藏、历史与设置保持不变。</string>
+    <string name="profile_notice_personal_cleared_title">个人数据已清除</string>
+    <string name="profile_notice_personal_cleared_message">本机个人数据与凭证已清除，即将返回欢迎页。</string>
+    <string name="profile_notice_demo_loaded_title">演示数据已载入</string>
+    <string name="profile_notice_demo_loaded_message">样例项目已加入本机数据，可随时在“我的”中清除。</string>
+    <string name="profile_notice_demo_cleared_title">演示数据已清除</string>
+    <string name="profile_notice_demo_cleared_message">演示用的样例项目已从本机移除。</string>
+    <string name="profile_notice_error_title">操作失败</string>
+
+    <!-- 错误文案（我的 / 隐藏项目共用） -->
+    <string name="profile_error_offline">网络不可用，请检查连接后重试。</string>
+    <string name="profile_error_unauthorized">需要先连接 GitHub。</string>
+    <string name="profile_error_not_found">内容不存在或已被删除。</string>
+    <string name="profile_error_timeout">请求超时，请稍后重试。</string>
+    <string name="profile_error_cancelled">操作已取消。</string>
+    <string name="profile_error_no_ai_key">尚未配置 AI 服务密钥。</string>
+    <string name="profile_error_not_configured">此功能在当前构建中未配置。</string>
+    <string name="profile_error_http">请求失败（HTTP %1$d），请稍后重试。</string>
+    <string name="profile_error_rate_limited">请求过于频繁，请稍后再试。</string>
+    <string name="profile_error_validation">%1$s</string>
+    <string name="profile_error_unknown">发生未知错误，请稍后重试。</string>
+
+    <!-- 已隐藏项目 -->
+    <string name="hidden_title">已隐藏项目</string>
+    <string name="hidden_empty_title">没有隐藏的项目</string>
+    <string name="hidden_empty_message">在项目详情里选择隐藏后，可以在这里恢复显示。</string>
+    <string name="hidden_restore">恢复显示</string>
+    <string name="hidden_restoring">正在恢复…</string>
+    <string name="hidden_restore_failed_title">恢复 %1$s 失败</string>
+    <string name="hidden_load_failed_title">无法刷新隐藏项目</string>
+    <string name="hidden_open_label">查看 %1$s</string>
+    <string name="hidden_retry">重试</string>
+    <string name="hidden_dismiss">知道了</string>
+
+    <!-- GitHub 授权 / Device Flow -->
+    <string name="github_auth_title">GitHub</string>
+    <string name="github_auth_connect_title">连接 GitHub</string>
+    <string name="github_auth_connect_message">仅申请 public_repo 权限。GitNote 用它同步和修改公开仓库的 Star，不会访问你的私有仓库。你也可以继续以游客身份浏览和收藏。</string>
+    <string name="github_auth_connect_button">连接 GitHub</string>
+    <string name="github_auth_connecting_title">正在生成设备码</string>
+    <string name="github_auth_connecting_message">正在向 GitHub 请求设备码，请稍候。</string>
+    <string name="github_auth_connecting_button">正在生成设备码…</string>
+    <string name="github_auth_waiting_title">等待 GitHub 授权</string>
+    <string name="github_auth_waiting_message">请在 GitHub 输入下方用户码并确认授权，完成后会自动继续。</string>
+    <string name="github_auth_user_code_label">用户码</string>
+    <string name="github_auth_expires_in">%1$s 后过期</string>
+    <string name="github_auth_polling">正在等待你完成授权…</string>
+    <string name="github_auth_copy_code">复制用户码</string>
+    <string name="github_auth_copied">已复制用户码</string>
+    <string name="github_auth_open_github">打开 GitHub 授权页</string>
+    <string name="github_auth_open_unavailable">当前授权地址不是安全的 HTTPS 链接，无法打开。请复制用户码后手动前往 GitHub 授权页。</string>
+    <string name="github_auth_open_failed">无法打开浏览器，请复制用户码后手动前往 GitHub 授权页。</string>
+    <string name="github_auth_regenerate">重新生成</string>
+    <string name="github_auth_back">暂不连接</string>
+    <string name="github_auth_back_plain">返回</string>
+    <string name="github_auth_denied_title">已取消授权</string>
+    <string name="github_auth_denied_message">你在 GitHub 上取消或拒绝了授权。可以重新生成设备码再试一次。</string>
+    <string name="github_auth_expired_title">设备码已过期</string>
+    <string name="github_auth_expired_message">设备码已超过有效期，请重新生成后再继续授权。</string>
+    <string name="github_auth_failed_title">连接失败</string>
+    <string name="github_auth_not_configured_title">无法连接 GitHub</string>
+    <string name="github_auth_not_configured_message">未配置 GitHub Client ID，无法发起设备授权。请在 local.properties 中填写 gitnote.githubClientId 后重新构建应用；当前不会伪造登录状态。</string>
+    <string name="github_auth_connected_title">已连接 GitHub</string>
+    <string name="github_auth_connected_message">已通过设备码完成授权，可以同步并修改公开仓库的 Star。</string>
+    <string name="github_auth_scope_label">权限范围</string>
+    <string name="github_auth_scope_default">public_repo</string>
+    <string name="github_auth_scope_description">同步并修改公开仓库的 Star；不会访问私有仓库。</string>
+    <string name="github_auth_done">完成</string>
+    <string name="github_auth_logout">退出登录</string>
+    <string name="github_auth_logging_out">正在退出…</string>
+    <string name="github_auth_logout_confirm_title">退出 GitHub 登录？</string>
+    <string name="github_auth_logout_confirm_message">退出后将无法查看 GitHub Star，也不能给项目加 Star。本地收藏与浏览历史会保留；GitHub 上已加 Star 的仓库不受影响。</string>
+    <string name="github_auth_logout_confirm">退出登录</string>
+    <string name="github_auth_logout_failed_title">退出登录失败</string>
+
+    <!-- GitHub 授权错误文案 -->
+    <string name="github_auth_error_offline">网络不可用，请检查连接后重试。</string>
+    <string name="github_auth_error_timeout">请求超时，请稍后重试。</string>
+    <string name="github_auth_error_unauthorized">GitHub 授权失败，请重新生成设备码后再试。</string>
+    <string name="github_auth_error_not_found">GitHub 返回了无法识别的内容，请稍后重试。</string>
+    <string name="github_auth_error_rate_limited">请求过于频繁，请稍后再试。</string>
+    <string name="github_auth_error_cancelled">授权已取消。</string>
+    <string name="github_auth_error_http">请求失败（HTTP %1$d），请稍后重试。</string>
+    <string name="github_auth_error_validation">GitHub 授权失败：%1$s</string>
+    <string name="github_auth_error_unknown">发生未知错误，请稍后重试。</string>
+</resources>

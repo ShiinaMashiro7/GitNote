@@ -1,0 +1,146 @@
+# GitNote Android 0.1 实现说明
+
+本文记录当前仓库中实际落盘的 Android 实现、关键决策、验证记录与已知限制。产品规则见 `design/docs/product-brief.md`，数据设计见 `design/docs/database/DESIGN.md`，V2 设计见 `design/v2/DESIGN.md`。
+
+## 1. 范围与结构
+
+单 Activity、单 `app` 模块，包名 `com.gitnote.app`，minSdk 26 / compileSdk 36 / targetSdk 36，Kotlin 2.3.20、Compose BOM 2026.03.01、AGP 9.0.1、Gradle Wrapper 9.1.0、JDK 17 目标。
+
+```text
+app/src/main/kotlin/com/gitnote/app/
+├── GitNoteApplication.kt / MainActivity.kt   进程入口、Coil 单例、单 Activity
+├── app/                                        AppContainer、GitNoteApp（根导航）、类型安全路由
+├── core/common/                                AppResult/AppError、CacheKeys、TextUtils、FeedQueries、TimeProvider
+├── core/model/                                 仓库/README/作者/账号/AI/设置等纯模型
+├── core/designsystem/                          V2 主题令牌、39 个 ImageVector 图标、组件、CommonMark 渲染
+├── domain/repository/GitNoteRepository.kt      仓库接口 + DemoDataActions
+├── data/local/                                 Room 数据库、实体、12 个 DAO、触发器约束、查询常量
+├── data/remote/github/                         GitHub REST / Device Flow / ETag 条件请求
+├── data/remote/ai/                             OpenAI 兼容 Chat Completions 客户端
+├── data/repository/                            DefaultGitNoteRepository、TranslationGuard
+├── preferences/                                DataStoreSettingsStore
+├── security/                                   AndroidKeystoreSecretStore（AES-256-GCM）
+└── feature/                                    onboarding、discover、hot、search、author、detail、library、history、profile、hidden、githubauth、ai
+app/src/debug/                                  仅 debug：演示目录/素材、演示数据动作、插画拦截器
+app/src/release/                                仅 release：DemoDataProvider=null、无演示拦截器
+app/src/sharedTest/                             测试用 FakeGitNoteRepository
+```
+
+依赖注入为手写 `AppContainer`（无 Hilt）。`GitNoteApplication.onCreate()` 创建容器并用 `SingletonImageLoader.setSafe` 安装 Coil `ImageLoader`（OkHttp 网络层）；首屏显示前不发起 GitHub/AI 网络请求，启动协程只执行 `ensureInitialized()`（读凭证是否存在、把中断的 Star 标为待重试）。
+
+## 2. 启动与导航
+
+- `GitNoteApp(container)` 观察 `observeSettings()`：`onboardingCompleted=false` 显示 `OnboardingScreen`；完成后进入主导航。`clearPersonalData()` 会清空 DataStore（含 onboarding 标记），因此清除个人数据后自动回到欢迎页。
+- 欢迎页“以游客身份开始”只写入 onboarding 完成；“连接 GitHub”在写入后直接打开 `GitHubAuth`。
+- Navigation Compose 类型安全路由（`@Serializable` 对象/数据类，见 `AppDestinations.kt`）：`Discover`、`Hot`、`Library`、`Profile` 四个主 tab；`Search(origin)`、`Author(login)`、`Detail(repoId)`、`History`、`HiddenRepos`、`AiSettings`、`GitHubAuth` 全屏子页。
+- 根 `Scaffold` 用 `WindowInsets.systemBars` 处理状态栏和导航栏留白；`BottomNavBar` 只在这四个主目的地显示，并自带 `navigationBarsPadding()`。四个 tab 切换使用 `popUpTo(start){saveState=true} + launchSingleTop + restoreState` 保留各自返回栈与滚动状态。
+- 全局 `AiQuickSheet` 由根状态 `aiRepoId` 控制，任何页面的 AI 回调都会打开同一个底部抽屉；打开 AI 设置时先关闭抽屉。
+- 外部 GitHub 链接只在 `https://` 前缀下交给 `LocalUriHandler`，失败静默忽略；README 链接另经 `MarkdownUrlPolicy` 白名单。
+
+## 3. 功能实现
+
+| 页面 | 实现要点 |
+| --- | --- |
+| 欢迎页 | 保留基线版；游客/连接 GitHub 两个入口；安全区 + 可滚动。 |
+| 发现 | 7 个分类（真实 GitHub 查询映射在 `FeedQueries`）；`observeFeed` 按页合成 + `refreshFeed` 写库驱动；双列 `LazyVerticalStaggeredGrid`；每页 24、最多 42 页；下拉 `force=true`；首屏骨架、空/错、离线/过期横幅；卡片可进详情/作者、切收藏、开 AI。 |
+| 热门 | 4 个时间窗（今日/本周/本月/全部），按创建日期窗口 + 最低 Star 查询后按 Star 降序；双列行优先 + 01/02 排名徽标；**不显示虚假的“期间增长量”**。 |
+| 搜索 | 自动聚焦并弹键盘；仓库/作者两种模式；输入 `@login` 提交时切作者并去掉 `@`；最近搜索（最多 10 条，读 `settings.recentSearches`）可逐条新增/清空；分页 24/页；返回回到原页面。 |
+| 作者主页 | `fetchAuthor` 独立加载资料（失败不阻塞缓存列表）；`observeAuthorRepos` + `refreshAuthorRepos` 分页；已加载集合上本地排序（最热/最近更新/名称/全部，再点反向，稳定按名称）；语言筛选、作者内搜索、覆盖范围提示（`hasMore` 时提示仅覆盖已加载仓库）。 |
+| 项目详情 | 先展示 Room 缓存，再 `refreshRepo`（ETag/304）与 `refreshReadme`；失败但有缓存保留页面并提示 stale；README 用 CommonMark 在 Compose 中渲染；封面优先 README 中的 https 图片轮播，退回 `coverUrl` 再退回渐变；收藏、隐藏（确认后返回）、Star（未登录跳授权；pending/failed 可重试或取消）、打开 GitHub、AI 速览。首次展示非空详情时只调用一次 `onDetailOpened`，登录时 `syncStarStatus`。 |
+| 翻译 | 用户切到“译文”时才先 `findCachedAi(README_TRANSLATION)`，未命中再 `generateAi`；加载/失败/重试/成功缓存状态齐全；不覆盖原文；失败不写半成品。 |
+| 本地收藏 / GitHub Star | 两个来源独立搜索、排序（本地：收藏时间/更新时间/Star/名称；Star：更新时间/Star/名称，均可反向）与“有更新”筛选；本地收藏无需登录；游客 Star 页显示登录 CTA；进入自动 `refreshUpdates(false)`，Star 登录后 `refreshStarredRepos(false)`，下拉/按钮 `force=true`；失败保留旧数据并提示。 |
+| 最近看过 | 时间/查看次数、单条删除、清空确认；`recordHistory=false` 时提示暂停记录；按仓库去重（数据层保证）。 |
+| 我的 | 账号头部（游客/已登录）、统计（本地收藏、最近看过、AI 缓存）、浏览分组（最近看过/已隐藏/GitHub Star）、AI 服务入口、记录历史开关、清理缓存（显示占用统计 + 确认 + 结果）、清除个人数据（二次确认）、debug 下演示数据载入/清除。 |
+| 已隐藏项目 | 观察隐藏列表，逐项“恢复显示”，失败保留并提示可重试；空态/错误态。 |
+| GitHub 授权 | Device Flow：说明只申请 `public_repo`；`startDeviceFlow` 后显示 user code（可复制）、倒计时、按服务端间隔轮询；Pending/SlowDown/Success/Denied/Expired/Failure 全覆盖；只打开 https 验证地址（优先 `verificationUriComplete`）；离开页面/`onCleared` 取消轮询；未配置 Client ID 明确提示；已登录显示账号/scopes 并可确认退出。 |
+| AI 速览 | 打开只查缓存，绝不自动生成；显式点“生成速览”才调用；生成中可取消（离开/关闭也取消），取消或失败不写缓存；未配置 Key 引导去设置；结果只读 Markdown 渲染，不触发任何写操作。 |
+| AI 设置 | Base URL（必须 https、无 query/fragment）、模型名（必填 ≤100）、API Key（密码输入；已保存只显示掩码与“输入新 Key 可替换”，不读回明文）、目标语言 zh-CN/en、保存/移除、成功/错误反馈、隐私说明。 |
+
+所有固定可见文案位于 `res/values/strings_*.xml`（功能各自前缀）；主题与通用组件在 `core/designsystem`。设计系统不使用 WebView，不执行 README/AI 输出中的任何指令或代码。
+
+## 4. 数据层（Room）
+
+- 数据库 `gitnote.db`，version 1，导出 schema 到 `app/schemas/com.gitnote.app.data.local.GitNoteDatabase/1.json`；11 张业务表：`github_account`、`repo_cache`、`readme_cache`、`search_page_cache`、`search_page_item`、`ai_result_cache`、`local_repo_state`、`repo_note`、`repo_history`、`star_state`、`repo_update_state`。
+- 外键：省略级联与 `RESTRICT` 按设计；`readme_cache` 随 `repo_cache` 级联，README 类 AI 缓存通过 `(repo_id, readme_sha)` 组合外键级联，README 换版/删除即失效；`meta_translation` 的 `readme_sha` 为 NULL，不随 README 失效。
+- schema.sql 的 CHECK 由 22 个 `BEFORE INSERT/UPDATE` 触发器实现，随 `RoomDatabase.Callback` 在 onCreate/onOpen 幂等安装；`repo_cache.full_name` 用 `COLLATE NOCASE` + 唯一索引保证大小写不敏感唯一。
+- 所有 DAO SQL 均避开 SQLite UPSERT 语法（API 26 的系统 SQLite 不支持），upsert 在 DAO 事务内显式 SELECT/INSERT/UPDATE，且不会用 REPLACE 误删 README/AI 缓存。
+- 12 个 DAO：`feedDao`、`repoDao`、`readmeDao`、`searchDao`、`aiCacheDao`、`localStateDao`、`noteDao`、`historyDao`、`starDao`、`updateStateDao`、`accountDao`、`maintenanceDao`。
+- 设置：DataStore Preferences（`gitnote_settings.preferences_pb`）；最近搜索最多 10 条；AI 默认 `https://api.deepseek.com` / `deepseek-chat` / `zh-CN`。
+- 凭证：`AndroidKeystoreSecretStore` 在 AndroidKeyStore 生成不可导出的 AES-256-GCM 主密钥，每次随机 IV，密文/IV 存应用私有 SharedPreferences；损坏条目会被删除；token/Key 不写入数据库、日志、错误文本或 `toString()`。
+
+### 缓存键与 TTL
+
+- 搜索/作者页：`CacheKeys.searchCacheKey`（`v1|q=...|page=...|sort=...|per_page=...` 的 SHA-256）；作者页复用 `search_page_cache`，`query_text=author:{lowercase login}`。
+- AI 缓存键：任务、仓库、README SHA（README 任务）或来源 SHA（meta）、目标语言、provider、端点指纹、模型、prompt/preprocess 版本；`meta_translation` 的来源是仓库元数据。
+- 默认 TTL/预算见 `StorageDefaults`：搜索页 15 分钟、仓库元数据 30 分钟、README 24 小时、README 200 行/32 MiB、AI 1000 行/48 MiB、更新检查新鲜期 30 分钟/失败冷却 5 分钟、历史 200 条。
+
+## 5. 仓库行为（`DefaultGitNoteRepository`）
+
+- **刷新与离线**：`refreshFeed` 未过期且非 force 直接返回缓存；否则请求 GitHub，成功在事务内写入 repo/readme(无)/搜索结果页并做预算裁剪；失败返回 `AppFailure`，不删除 Room 旧数据（UI 保留旧列表 + stale/offline 提示）。页码上限 42。
+- **作者**：`refreshAuthorRepos` 的 STARS 通过 `user:{login} + sort=stars` 搜索，ALL/UPDATED 走用户仓库列表；`observeAuthorRepos` 按 owner 从 `repo_cache` 读取，跨页共享同一仓库缓存。
+- **详情与 README**：`refreshRepo` 带 ETag 条件请求，304 只更新 fetchedAt/etag；`refreshReadme` 同 SHA 只更新元数据、换 SHA 走 `saveReadme` 级联旧 AI 缓存、404 删除旧 README；从 README 提取首张 https 图片更新 `cover_url`。
+- **Star**：每个仓库一把 `Mutex`；`setStar` 先本地 pending（`beginStarChange`），再调用 GitHub `PUT/DELETE /user/starred/{owner}/{repo}`，成功确认、失败保留 failed+短错误并允许重试/取消；进程重启后 `ensureInitialized` 把遗留 pending 标为 `interrupted`。`refreshStarredRepos` 全部分页成功才事务 upsert+确认+对账，失败不写同步标记、不删除本地星标。`syncStarStatus(repoId)` 用于详情页登录态校准。
+- **更新检查**：`refreshUpdates(force)` 对收藏或 Star 的仓库检查默认分支最新 commit 与 README 元数据；首次成功写入基线，之后 SHA 不同即为“有更新”；commit 与 README 都成功才应用检查结果；force 忽略新鲜期/冷却；默认每批 20 条。打开详情（`onDetailOpened`）把 latest 标为 seen。
+- **AI**：Key 直接读 SecretStore；未配置返回 `NoAiKey`；`validateBaseUrl` 要求 https（测试可放宽）；输入截断到 80,000 字符；翻译先经 `TranslationGuard` 保护围栏代码块、行内代码与链接 URL，模型必须原样保留占位符，否则译文无效且不缓存；只有完整成功且非空的结果才写 `ai_result_cache`；取消不写缓存。
+- **缓存/数据边界**：`clearCaches` 清搜索页/README/AI/无引用仓库缓存并清理内存+磁盘图片缓存，保留收藏、隐藏、历史、Star、设置与凭证；`clearPersonalData` 清凭证、全部设置、全部个人数据（收藏/隐藏/历史/备注/Star 状态/更新状态/账号/AI 缓存等）与图片缓存；`cacheStats` 汇总行数、占用与数据库文件大小。
+
+## 6. 网络层
+
+- **GitHubClient**（OkHttp + kotlinx.serialization）：搜索仓库/用户、用户资料、用户仓库、仓库详情（含 ETag 条件请求）、按 ID 取仓库、README（404→无 README，base64 解码）、最新 commit（404/409→null）、Star 状态/加星/取消星、Star 分页列表、登录用户与账号。匿名请求不带 Authorization；有 token 时带；需要登录的接口在无 token 时直接返回 `Unauthorized` 不发请求。错误映射为 `AppError`（离线/超时/取消/401/404/403 限流含 reset/5xx/未知），错误详情脱敏且不包含 token/请求头/响应正文。
+- **GitHubAuthClient**：Device Flow（`POST /login/device/code`，只含 `client_id` 与 `scope=public_repo`，无 `client_secret`；轮询 `POST /login/oauth/access_token`），映射 Pending/SlowDown/Authorized/Denied/Expired；结果 `Authorized.toString()` 脱敏 token。
+- **AiClient**：OpenAI 兼容 `/chat/completions`（非流式）；Base URL 规范化与校验；错误映射与脱敏；`chat()` 支持取消；测试用 MockWebServer 覆盖。
+- 应用只声明 `INTERNET`；`usesCleartextTraffic=false`；未引入 WebView；HTTP 客户端由 AppContainer 统一配置 User-Agent 与超时。
+
+## 7. 隐私与安全配置
+
+- `android:allowBackup="false"`、`fullBackupContent="false"`、`dataExtractionRules` 中 cloud-backup 与 device-transfer 全部域排除；无导出 Activity（只有 launcher）；`data_extraction_rules.xml` 与 backup 规则不包含任何数据库/偏好。
+- 日志仅用于启动初始化失败的类名，不打印 token/Key/README/Prompt/响应正文。
+- 所有外部链接受 https/白名单限制；AI 输出与 README 仅作为文本渲染；无动态代码执行、无隐式写操作。
+
+## 8. 演示数据（仅 debug）
+
+- `app/src/debug/assets/demo_catalog.json` 来自 V2 原型（8 位作者、14 个项目、README 片段、标签、Star 数）；对应插画资源 `app/src/debug/res/drawable-nodpi/demo_art_*.png` 仅在 debug 打包。
+- `DebugDemoDataActions` 用固定 ID 区间 `9_000_000_001..9_000_000_099` 写入：仓库、README、发现 7 分类页、热门 4 时间榜页、本地收藏（V2 初始顺序）、最近看过（V2 初始计数/时间）、更新追踪（构造 4 个“有更新”）。README 的 `content_sha` 用 SHA-256 前 40 位；封面 URL 为 `https://demo.gitnote.invalid/demo_art_*.png`，仅 debug 的 `DemoArtInterceptor` 从本地 drawable 返回，不发真实网络。
+- 不写入账号/Star，不写最近搜索；演示仓库在“我的”中可一键清除。清除只删除演示 ID 区间及引用它们的搜索页缓存、README/AI 缓存、历史、更新与本地状态，不触碰用户真实数据；`clearDemoData()` 幂等。
+- Release 源集提供 `DemoDataProvider=null` 与空 `DemoArtSupport`；release 构建无演示入口、无演示素材、无拦截器。
+
+## 9. 验证记录
+
+> 以下为本次交付时的实际执行结果；真实 OAuth 与真实 AI 服务需要用户自己的凭据，未在本次环境中实机验证（见第 10 节）。
+
+| 验证项 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 主源码编译 | `./gradlew :app:compileDebugKotlin` | 通过 |
+| Debug 构建 | `./gradlew :app:assembleDebug` | 通过（生成 `app/build/outputs/apk/debug/app-debug.apk`） |
+| JVM 单元测试 | `./gradlew :app:testDebugUnitTest` | 336 tests / 0 failed（28 个测试类 + 新增 TranslationGuardTest 8） |
+| Lint | `./gradlew :app:lintDebug` | 通过：0 error / 70 warning（以未使用资源 39、依赖有更新版本提示等为主） |
+| Release 构建 | `./gradlew :app:assembleRelease` | 通过（生成 `app/build/outputs/apk/release/app-release-unsigned.apk`，未签名；release 无演示数据入口） |
+| 设备测试 | `ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest` | 通过：67 tests / 0 failures / 0 errors / 0 skipped（10 个测试类：约束、schema、收藏、历史/备注、维护、README/AI 缓存、搜索缓存、设置/密钥、Star 状态机、更新状态） |
+| 模拟器人工验收 | `gitnote_api37`（Pixel 4a，API 37，KVM） | 全程点检通过；截图见 `artifacts/screenshots/`；范围见下 |
+| 真实 GitHub 公开读取（模拟器） | 匿名访问 | 发现 7 分类、热门 4 榜、搜索 `kotlin`（仓库/作者模式）均返回真实 GitHub 数据并渲染；随后共享出口 IP 的匿名 core API 配额用尽（core 0/60、search 仍正常），作者资料/作者仓库请求按设计降级：保留已有缓存并显示失败/过期提示，未崩溃 |
+
+模拟器验收覆盖：首次欢迎页 → 游客进入发现（演示数据 7 分类）→ 热门 4 榜与排名 → 搜索（最近搜索/作者模式/分页）→ 详情（README 渲染、收藏、隐藏、AI 抽屉/未配置 Key 提示）→ 翻译/原文切换 → 本地收藏排序筛选 → GitHub Star 游客 CTA → 最近看过 → 我的（统计、设置、演示数据、清理缓存/个人数据确认、GitHub 授权未配置 Client ID 提示、AI 设置表单）→ 作者主页（排序/筛选）。自动化覆盖以列出的测试为准；未加入 Compose UI 仪器测试，界面观感、TalkBack 与键盘行为只做了模拟器人工抽查。
+
+## 10. 已知限制与未验证项
+
+1. **真实 OAuth 未实机验证**：默认构建的 `GITHUB_CLIENT_ID` 为空，未配置真实 OAuth App Client ID；Device Flow 的 HTTP 交互与状态机由 MockWebServer/JVM 测试覆盖，模拟器验证了“未配置”提示路径。配置方法见 README；真实授权/Star 写入需要用户提供自己的 Client ID 后再验证。
+2. **真实 AI 服务未实机验证**：没有可用的第三方 API Key；AiClient 以 MockWebServer 测试覆盖协议、错误映射、脱敏与取消；UI 覆盖缓存/未配置/生成/取消/失败路径，演示数据不含 AI 缓存。真实模型输出质量与延迟未验收。
+3. **真实 GitHub 公开读取的覆盖范围**：模拟器已实际成功加载发现/热门/搜索（Search API）结果；验收过程中共享出口 IP 的匿名 core API（60 次/小时）配额被其他使用者耗尽，导致作者资料 `GET /users/{login}` 与按 id 取仓库等请求返回 403。应用按设计显示“作者资料获取失败，仍显示已缓存仓库 / 内容可能不是最新”并保留缓存，没有崩溃；这不是客户端逻辑错误，但意味着本次没有在模拟器上完成“真实仓库详情 + README”端到端验收（README 渲染由演示数据详情页与 MockWebServer 测试覆盖）。等待配额恢复或配置个人 GitHub Token 后可复测。
+4. **“全部”作者排序**：`AUTHOR_REPOS_QUERY` 在非 updated 排序固定按 Star 降序，因此“全部”与“最热”在已加载集合上可能一致；这是数据层查询语义，未改 schema。
+5. **搜索/作者缓存复用同一张表**：作者页数据以 `author:{login}` 作为 query_text 存于 `search_page_cache`；作者页排序在本地对已加载仓库完成，不承诺对 GitHub 全量结果排序（UI 有覆盖提示）。
+6. **无 Compose UI 仪器测试**：功能正确性由 JVM 单测（ViewModel/状态/纯函数，含 FakeGitNoteRepository）与数据库仪器测试（约束、触发器、DAO 状态机、清理边界）分层覆盖；UI 交互只在模拟器人工抽查。旋转/配置变更时 GitHub 轮询会按设计取消并回到待连接状态；AI 生成中旋转也会取消（需要重新点击生成）。
+7. **API 兼容取舍**：Navigation 2.9.8 / Coil 3.4.0 / OkHttp 4.12.0 是为 compileSdk 36 + AGP 9.0.1 选择的稳定组合；更高版本要求 compileSdk 37/AGP 9.1+，未采用。
+8. **演示数据是虚构的**：仅 debug 可选，不代表真实 GitHub 数据；其“有更新”等状态为展示用构造值；演示 GitHub 链接的仓库并不存在。
+9. **无跨设备同步/自建后端/Git 操作/Issue/PR/Follow/多账号/WorkManager 后台轮询**：与产品简报的 0.1 非目标一致。
+10. **未做 R8 混淆**：release 构建 `isMinifyEnabled=false`（与当前基线一致）；如需发布商店版本应再启用并验证。
+
+## 11. 构建与测试
+
+```bash
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest
+./gradlew :app:lintDebug :app:assembleRelease
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
+```
+
+构建机需 JDK 17+（本次 JDK 21）、Android SDK platform 36 / build-tools；Gradle Wrapper 9.1.0。访问 Maven 需要网络或用户级 Gradle 代理配置（不要提交代理凭据到仓库）。未配置 `gitnote.githubClientId` 时应用会明确提示无法连接 GitHub。

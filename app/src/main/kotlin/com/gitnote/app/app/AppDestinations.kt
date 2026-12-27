@@ -1,10 +1,42 @@
 package com.gitnote.app.app
 
-import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
+/**
+ * Navigation Compose 的类型安全路由。后续功能路由继续在此声明。
+ */
 @Serializable
-data object Onboarding : NavKey
+data object Onboarding
 
 @Serializable
-data object Discover : NavKey
+data object Discover
+
+@Serializable
+data object Hot
+
+@Serializable
+data object Library
+
+@Serializable
+data object Profile
+
+@Serializable
+data class Search(val origin: String = "discover")
+
+@Serializable
+data class Author(val login: String)
+
+@Serializable
+data class Detail(val repoId: Long)
+
+@Serializable
+data object History
+
+@Serializable
+data object HiddenRepos
+
+@Serializable
+data object AiSettings
+
+@Serializable
+data object GitHubAuth

@@ -22,3 +22,6 @@ local.properties
 
 # Local deliverables / screenshots
 /artifacts/
+
+# Kotlin build caches
+/.kotlin/
