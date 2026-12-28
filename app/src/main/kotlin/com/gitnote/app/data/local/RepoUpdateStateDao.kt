@@ -99,6 +99,10 @@ abstract class RepoUpdateStateDao {
   @Query(STAR_UPDATES_QUERY)
   abstract suspend fun getStarUpdates(): List<UpdateCardRow>
 
+  /** 底部“收藏”角标：收藏 ∪ Star 中有更新的仓库数（去重；已读后减去，新更新后加回）。 */
+  @Query(LIBRARY_UPDATE_COUNT_QUERY)
+  abstract fun observeLibraryUpdateCount(): Flow<Int>
+
   /** 当前被追踪的 repo_id（应等于 saved=1 ∪ is_starred=1，供一致性检查/清理）。 */
   @Query("SELECT repo_id FROM repo_update_state ORDER BY repo_id ASC")
   abstract suspend fun getTrackedRepoIds(): List<Long>

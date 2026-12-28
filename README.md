@@ -81,6 +81,12 @@ systemProp.https.proxyPort=...
 - README 中的相对图片地址与 GitHub raw 绝对图片地址统一解析到 jsDelivr CDN（`https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}`），因为 `raw.githubusercontent.com` 在部分网络会被 DNS 污染或阻断（本环境模拟器解析到 127.0.0.1）。已缓存的历史 raw 封面地址也会在图片请求时自动改写到 CDN。非 https 或加载失败的图片回退 alt 文本，不影响正文阅读。
 - 仓库封面（卡片与详情页兜底）优先使用 README 中第一张**非徽章**图片：Markdown `![]()` 或 HTML `<img>` 按出现顺序提取，相对路径自动解析，代码块/行内代码内的图片不计入；`shields.io`、badgen、codecov、GitHub workflow 等徽章会跳过。README 没有可用图片时保持原逻辑：`coverUrl` 为空则用渐变 + 首字母兜底。
 
+## 收藏与更新提醒
+
+- 底部导航“收藏”的角标表示**本地收藏或 GitHub Star 中有更新的仓库数量**（同一仓库只计一次）；没有更新时不显示。
+- 打开一条有更新的仓库详情后，该仓库标记为已读，角标自动减 1，列表中的“有更新”红点也同步消失；之后更新检查发现新的 commit 或 README 变化时会重新标记为有更新，角标再加 1。
+- 更新检查在进入/刷新收藏页时进行（受 30 分钟新鲜期限制）；首次检查只建立基线，不会把所有项目都标成“有更新”。
+
 ## 离线与演示数据
 
 - 真实数据来自 GitHub；打开过的信息流、仓库、README 与成功生成的 AI 结果会缓存到 Room，离线时继续显示最近缓存，并标注缓存/离线状态。

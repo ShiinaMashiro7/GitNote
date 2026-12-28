@@ -110,6 +110,18 @@ internal const val STAR_UPDATES_QUERY: String =
     " LEFT JOIN repo_update_state u ON u.repo_id = st.repo_id" +
     " WHERE st.is_starred = 1 ORDER BY st.last_synced_at DESC"
 
+/**
+ * 底部“收藏”角标：本地收藏 ∪ 已确认 Star 中有更新的仓库数（同一仓库只计一次）。
+ * 判定与 SAVED_UPDATES_QUERY / STAR_UPDATES_QUERY 的 has_update 完全一致：已成功检查过，
+ * 且最新 commit SHA 或 README SHA 与已读值不同；打开详情 markSeen 后 -1，检查到新 SHA 后 +1。
+ */
+internal const val LIBRARY_UPDATE_COUNT_QUERY: String =
+  "SELECT COUNT(*) FROM repo_update_state u" +
+    " WHERE u.last_checked_at IS NOT NULL" +
+    " AND (u.latest_sha IS NOT u.last_seen_sha OR u.latest_readme_sha IS NOT u.last_seen_readme_sha)" +
+    " AND (EXISTS (SELECT 1 FROM local_repo_state l WHERE l.repo_id = u.repo_id AND l.saved = 1)" +
+    " OR EXISTS (SELECT 1 FROM star_state st WHERE st.repo_id = u.repo_id AND st.is_starred = 1))"
+
 /** 加入追踪：INSERT OR IGNORE（兼容旧 SQLite，不存在才插入空基线行）。 */
 internal const val ENSURE_UPDATE_STATE_SQL: String =
   "INSERT OR IGNORE INTO repo_update_state (repo_id, created_at, updated_at) VALUES (:repoId, :now, :now)"

@@ -338,4 +338,56 @@ class UpdateStateTest {
     assertNull(db.updateStateDao().getUpdateState(1))
     assertEquals(1, db.updateStateDao().countTracked())
   }
+
+
+  @Test
+  fun libraryBadge_countsUpdatedSavedAndStarredReposOnce_andTracksSeenAndNewUpdates(): Unit = runBlocking {
+    val t = Fixtures.T0
+    seedSaved(1, 2) // 收藏：已有追踪行
+    db.repoDao().insertRepo(Fixtures.repo(3))
+    db.starDao().confirmStarStatus(3, true, t) // 仅 Star
+    db.repoDao().insertRepo(Fixtures.repo(4))
+    db.starDao().confirmStarStatus(4, true, t)
+    db.localStateDao().setSaved(4, true, t + 5) // 收藏 + Star 同一仓库，只应计一次
+    val dao = db.updateStateDao()
+
+    // 未检查 / 首次检查建立基线：都不算更新
+    assertEquals(0, dao.observeLibraryUpdateCount().first())
+    dao.applySuccessfulCheck(1, Fixtures.SHA_A, 1_000L, Fixtures.README_SHA_A, t + 10)
+    dao.applySuccessfulCheck(2, Fixtures.SHA_A, 1_000L, Fixtures.README_SHA_A, t + 10)
+    dao.applySuccessfulCheck(3, Fixtures.SHA_A, 1_000L, Fixtures.README_SHA_A, t + 10)
+    dao.applySuccessfulCheck(4, Fixtures.SHA_A, 1_000L, Fixtures.README_SHA_A, t + 10)
+    assertEquals(0, dao.observeLibraryUpdateCount().first())
+
+    // 收藏仓库 1 有新 commit → 1
+    dao.applySuccessfulCheck(1, Fixtures.SHA_B, 2_000L, Fixtures.README_SHA_A, t + 20)
+    assertEquals(1, dao.observeLibraryUpdateCount().first())
+    // 仅 Star 的仓库 3 有新 README → 2
+    dao.applySuccessfulCheck(3, Fixtures.SHA_A, 1_000L, Fixtures.README_SHA_B, t + 20)
+    assertEquals(2, dao.observeLibraryUpdateCount().first())
+    // 仓库 4 同时在收藏和 Star 中，只计一次 → 3
+    dao.applySuccessfulCheck(4, Fixtures.SHA_B, 2_000L, Fixtures.README_SHA_A, t + 20)
+    assertEquals(3, dao.observeLibraryUpdateCount().first())
+    // 仓库 2 无变化，不增加
+    dao.applySuccessfulCheck(2, Fixtures.SHA_A, 1_000L, Fixtures.README_SHA_A, t + 20)
+    assertEquals(3, dao.observeLibraryUpdateCount().first())
+
+    // 打开详情（markSeen）：收藏仓库 1 减 1 → 2；同时收藏+Star 的仓库 4 也只减 1 → 1
+    assertEquals(1, dao.markSeen(1, t + 30))
+    assertEquals(2, dao.observeLibraryUpdateCount().first())
+    assertEquals(1, dao.markSeen(4, t + 30))
+    assertEquals(1, dao.observeLibraryUpdateCount().first())
+
+    // 已读之后仓库 1 又出现新的 README 变更 → 再 +1（1 → 2）
+    dao.applySuccessfulCheck(1, Fixtures.SHA_B, 2_000L, Fixtures.README_SHA_B, t + 40)
+    assertEquals(2, dao.observeLibraryUpdateCount().first())
+
+    // 取消 Star（仓库 3 不在收藏）后其更新行被清理，角标只统计收藏或 Star 中 → 1
+    db.starDao().confirmStarStatus(3, false, t + 50)
+    assertEquals(1, dao.observeLibraryUpdateCount().first())
+
+    // 取消收藏 2（未更新、未 Star）不影响已读/计数
+    db.localStateDao().setSaved(2, false, t + 60)
+    assertEquals(1, dao.observeLibraryUpdateCount().first())
+  }
 }

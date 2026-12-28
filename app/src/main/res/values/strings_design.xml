@@ -6,7 +6,7 @@
     <string name="gn_tab_hot">热门</string>
     <string name="gn_tab_library">收藏</string>
     <string name="gn_tab_profile">我的</string>
-    <string name="gn_tab_saved_with_count">%1$s，%2$d 项</string>
+    <string name="gn_tab_updates_with_count">%1$s，%2$d 项有更新</string>
 
     <!-- 通用操作 -->
     <string name="gn_action_back">返回</string>

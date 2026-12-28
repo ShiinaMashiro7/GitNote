@@ -60,6 +60,8 @@ open class FakeGitNoteRepository : GitNoteRepository {
 
   override fun observeStarRepos(): Flow<List<RepoCard>> = emptyFlow()
 
+  override fun observeLibraryUpdateCount(): Flow<Int> = emptyFlow()
+
   override fun observeHiddenRepos(): Flow<List<RepoCard>> = emptyFlow()
 
   override fun observeHistory(): Flow<List<HistoryItem>> = emptyFlow()

@@ -48,7 +48,7 @@ app/src/sharedTest/                             测试用 FakeGitNoteRepository
 | 作者主页 | `fetchAuthor` 独立加载资料（失败不阻塞缓存列表）；`observeAuthorRepos` + `refreshAuthorRepos` 分页；已加载集合上本地排序（最热/最近更新/名称/全部，再点反向，稳定按名称）；语言筛选、作者内搜索、覆盖范围提示（`hasMore` 时提示仅覆盖已加载仓库）。 |
 | 项目详情 | 先展示 Room 缓存，再 `refreshRepo`（ETag/304）与 `refreshReadme`；失败但有缓存保留页面并提示 stale；README 用 CommonMark + 纯 Kotlin HTML 预处理器在 Compose 中渲染（常见 HTML、相对图片解析、jsDelivr CDN）；封面轮播优先 README 第一张非徽章图片（Markdown/HTML、相对路径解析、raw 绝对地址改写 CDN），没有则退回 `coverUrl` 再退回渐变；收藏、隐藏（确认后返回）、Star（未登录跳授权；pending/failed 可重试或取消）、打开 GitHub、AI 速览。首次展示非空详情时只调用一次 `onDetailOpened`，登录时 `syncStarStatus`。 |
 | 翻译 | 用户切到“译文”时才先 `findCachedAi(README_TRANSLATION)`，未命中再 `generateAi`；加载/失败/重试/成功缓存状态齐全；不覆盖原文；失败不写半成品。 |
-| 本地收藏 / GitHub Star | 两个来源独立搜索、排序（本地：收藏时间/更新时间/Star/名称；Star：更新时间/Star/名称，均可反向）与“有更新”筛选；本地收藏无需登录；游客 Star 页显示登录 CTA；进入自动 `refreshUpdates(false)`，Star 登录后 `refreshStarredRepos(false)`，下拉/按钮 `force=true`；失败保留旧数据并提示。 |
+| 本地收藏 / GitHub Star | 两个来源独立搜索、排序（本地：收藏时间/更新时间/Star/名称；Star：更新时间/Star/名称，均可反向）与“有更新”筛选；本地收藏无需登录；游客 Star 页显示登录 CTA；进入自动 `refreshUpdates(false)`，Star 登录后 `refreshStarredRepos(false)`，下拉/按钮 `force=true`；失败保留旧数据并提示。底部导航“收藏”角标显示收藏 ∪ Star 中有更新的仓库数（同一仓库只计一次），由 `observeLibraryUpdateCount()` 实时派生：打开详情 `markSeen` 后减 1，后续检查到新 commit/README 后加 1；无更新时不显示。 |
 | 最近看过 | 时间/查看次数、单条删除、清空确认；`recordHistory=false` 时提示暂停记录；按仓库去重（数据层保证）。 |
 | 我的 | 账号头部（游客/已登录）、统计（本地收藏、最近看过、AI 缓存）、浏览分组（最近看过/已隐藏/GitHub Star）、AI 服务入口、记录历史开关、清理缓存（显示占用统计 + 确认 + 结果）、清除个人数据（二次确认）、debug 下演示数据载入/清除。 |
 | 已隐藏项目 | 观察隐藏列表，逐项“恢复显示”，失败保留并提示可重试；空态/错误态。 |
@@ -86,7 +86,7 @@ app/src/sharedTest/                             测试用 FakeGitNoteRepository
 - **作者**：`refreshAuthorRepos` 的 STARS 通过 `user:{login} + sort=stars` 搜索，ALL/UPDATED 走用户仓库列表；`observeAuthorRepos` 按 owner 从 `repo_cache` 读取，跨页共享同一仓库缓存。
 - **详情与 README**：`refreshRepo` 带 ETag 条件请求，304 只更新 fetchedAt/etag；`refreshReadme` 同 SHA 只更新元数据、换 SHA 走 `saveReadme` 级联旧 AI 缓存、404 删除旧 README；封面取 README 中第一张非徽章图片（Markdown/HTML `<img>`，相对路径按 `imageBaseUrl` 解析，跳过代码块与徽章；绝对 raw 地址经解析/拦截器改写到 jsDelivr），仅当有可用图片且与当前 `cover_url` 不同时更新，无图时保持原值。
 - **Star**：每个仓库一把 `Mutex`；`setStar` 先本地 pending（`beginStarChange`），再调用 GitHub `PUT/DELETE /user/starred/{owner}/{repo}`，成功确认、失败保留 failed+短错误并允许重试/取消；进程重启后 `ensureInitialized` 把遗留 pending 标为 `interrupted`。`refreshStarredRepos` 全部分页成功才事务 upsert+确认+对账，失败不写同步标记、不删除本地星标。`syncStarStatus(repoId)` 用于详情页登录态校准。
-- **更新检查**：`refreshUpdates(force)` 对收藏或 Star 的仓库检查默认分支最新 commit 与 README 元数据；首次成功写入基线，之后 SHA 不同即为“有更新”；commit 与 README 都成功才应用检查结果；force 忽略新鲜期/冷却；默认每批 20 条。打开详情（`onDetailOpened`）把 latest 标为 seen。
+- **更新检查**：`refreshUpdates(force)` 对收藏或 Star 的仓库检查默认分支最新 commit 与 README 元数据；首次成功写入基线，之后 SHA 不同即为“有更新”；commit 与 README 都成功才应用检查结果；force 忽略新鲜期/冷却；默认每批 20 条。打开详情（`onDetailOpened`）把 latest 标为 seen。底部“收藏”角标由 `LIBRARY_UPDATE_COUNT_QUERY` 统计 `repo_update_state` 中同时满足“已成功检查、latest 与 seen 不同、且在收藏或已确认 Star 中”的仓库数，同一仓库只计一次；因此打开一条更新后角标 -1，之后检测到新 SHA 时自动 +1。
 - **AI**：Key 直接读 SecretStore；未配置返回 `NoAiKey`；`validateBaseUrl` 要求 https（测试可放宽）；输入截断到 80,000 字符；翻译先经 `TranslationGuard` 保护围栏代码块、行内代码与链接 URL，模型必须原样保留占位符，否则译文无效且不缓存；只有完整成功且非空的结果才写 `ai_result_cache`；取消不写缓存。
 - **缓存/数据边界**：`clearCaches` 清搜索页/README/AI/无引用仓库缓存并清理内存+磁盘图片缓存，保留收藏、隐藏、历史、Star、设置与凭证；`clearPersonalData` 清凭证、全部设置、全部个人数据（收藏/隐藏/历史/备注/Star 状态/更新状态/账号/AI 缓存等）与图片缓存；`cacheStats` 汇总行数、占用与数据库文件大小。
 
@@ -123,9 +123,10 @@ app/src/sharedTest/                             测试用 FakeGitNoteRepository
 | JVM 单元测试 | `./gradlew :app:testDebugUnitTest` | 通过：457 tests / 0 failures / 0 errors / 0 skipped（新增 ReadmeMediaTest 10、markdown 渲染 86、AiClient listModels 5、AI 设置获取模型 VM/reducer 18 等） |
 | Lint | `./gradlew :app:lintDebug` | 通过：0 error / 71 warning（以未使用资源、依赖有更新版本提示等为主） |
 | Release 构建 | `./gradlew :app:assembleRelease` | 通过（生成 `app/build/outputs/apk/release/app-release-unsigned.apk`，未签名；release 无演示数据入口） |
-| 设备测试 | `ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest` | 通过：67 tests / 0 failures / 0 errors / 0 skipped（10 个测试类：约束、schema、收藏、历史/备注、维护、README/AI 缓存、搜索缓存、设置/密钥、Star 状态机、更新状态） |
+| 设备测试 | `ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest` | 通过：68 tests / 0 failures / 0 errors / 0 skipped（10 个测试类：约束、schema、收藏、历史/备注、维护、README/AI 缓存、搜索缓存、设置/密钥、Star 状态机、更新状态；本轮 UpdateStateTest 新增收藏/Star 去重角标计数用例） |
 | README HTML 渲染与封面（模拟器实测） | 搜索 `awesome` 打开 `sindresorhus/awesome` 详情 | 通过：原生 HTML（`<div align="center">`、`<picture>`、`<h2>`、`<sub>`/`<sup>`、`<br>`、`<hr>`、`<p>`、`<b>`、`<a>`、`<img>`）渲染为标题/粗体/链接/图片，无原始标签、无仅含反斜杠的行；相对图片 `media/logo.svg` 与赞助商 logo 经 jsDelivr 加载成功；封面轮播 `1/3` 显示 README 首图，搜索卡片 `awesome` 也显示该 logo；没有 README 图片的 `awesomeWM` 仍为渐变 + 首字母兜底。 |
 | AI 获取模型（模拟器实测） | AI 设置：无 Key 点击 / OpenRouter `/models` / 点选回填 | 通过：无 Key 点击提示“请先填写 API Key”且不发请求；`https://openrouter.ai/api/v1` + 占位 Key 成功获取并展示 496 个中的前 300 个模型；点选 `tencent/hy4.1-flash` 后模型字段自动回填、列表收起；`api.deepseek.com` / `api.openai.com/v1` 在本环境请求超时或失败，界面显示“网络不可用，请检查网络连接后重试。”（环境网络问题，未保存任何 Key）。 |
+| 收藏更新角标（模拟器实测） | 载入演示数据 → 进入收藏 → 打开一条有更新的项目再返回 | 通过：底部角标显示“3 项有更新”，与收藏列表“有更新 3”一致；打开 `Daylight` 详情返回后底部变为“2 项有更新”、列表变为“有更新 2”，该行红点消失。收藏与 Star 并集计数、已读 -1、新更新 +1 由 `UpdateStateTest.libraryBadge_countsUpdatedSavedAndStarredReposOnce_andTracksSeenAndNewUpdates` 覆盖。 |
 | 模拟器人工验收 | `gitnote_api37`（Pixel 4a，API 37，KVM） | 全程点检通过；截图见 `artifacts/screenshots/`；范围见下 |
 | 真实 GitHub 公开读取（模拟器） | 匿名访问 | 发现 7 分类、热门 4 榜、搜索 `kotlin`（仓库/作者模式）均返回真实 GitHub 数据并渲染；随后共享出口 IP 的匿名 core API 配额用尽（core 0/60、search 仍正常），作者资料/作者仓库请求按设计降级：保留已有缓存并显示失败/过期提示，未崩溃 |
 

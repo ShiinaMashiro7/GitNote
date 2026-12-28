@@ -33,7 +33,6 @@ import com.gitnote.app.GitNoteApplication
 import com.gitnote.app.core.designsystem.components.BottomNavBar
 import com.gitnote.app.core.designsystem.components.MainTab
 import com.gitnote.app.core.designsystem.theme.GitNoteTheme
-import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.feature.ai.AiQuickSheet
 import com.gitnote.app.feature.ai.AiSettingsRoute
 import com.gitnote.app.feature.author.AuthorRoute
@@ -114,8 +113,9 @@ private fun MainShell(
       else -> null
     }
   var aiRepoId by rememberSaveable { mutableStateOf<Long?>(null) }
-  val savedCards by
-    repository.observeSavedRepos().collectAsStateWithLifecycle(initialValue = emptyList<RepoCard>())
+  // 底部“收藏”角标 = 收藏 ∪ Star 中有更新的仓库数；打开详情已读后 -1，新更新检查到后 +1。
+  val libraryUpdateCount by
+    repository.observeLibraryUpdateCount().collectAsStateWithLifecycle(initialValue = 0)
   val uriHandler = LocalUriHandler.current
 
   val openRepo: (Long) -> Unit = { repoId ->
@@ -163,7 +163,7 @@ private fun MainShell(
       if (tab != null) {
         BottomNavBar(
           selected = tab,
-          savedCount = savedCards.size,
+          updateCount = libraryUpdateCount,
           onSelect = navigateTab,
         )
       }

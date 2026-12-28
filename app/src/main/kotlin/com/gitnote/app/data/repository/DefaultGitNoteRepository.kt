@@ -489,6 +489,8 @@ class DefaultGitNoteRepository(
   override fun observeStarRepos(): Flow<List<RepoCard>> =
     starDao.observeStarRepos().map { rows -> rows.map { it.toRepoCard() } }
 
+  override fun observeLibraryUpdateCount(): Flow<Int> = updateStateDao.observeLibraryUpdateCount()
+
   override fun observeHiddenRepos(): Flow<List<RepoCard>> =
     localStateDao.observeHiddenRepos().map { rows -> rows.map { it.toRepoCard() } }
 

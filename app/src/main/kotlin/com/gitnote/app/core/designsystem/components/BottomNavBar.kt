@@ -56,7 +56,8 @@ enum class MainTab(
  * 仅图标的主底栏（V2 `.foot`，高 58dp）。
  *
  * - 选中项珊瑚红 + 填充图标，未选中项灰色 + 描边图标。
- * - 仅 LIBRARY 项显示本地收藏数量角标；`savedCount <= 0` 时不显示。
+ * - 仅 LIBRARY 项显示“收藏或 Star 中有更新”的数量角标；`updateCount <= 0` 时不显示。
+ *   打开详情标记已读后数量减 1，后续检测到新 commit/README 时再加 1。
  * - 每项可点击区域铺满，`selectable(role = Tab)` 提供选中语义；
  *   图标 contentDescription 为“收藏，8 项”这类完整语义标签。
  * - 通过 `navigationBarsPadding()` 适配手势导航条，背景色会延伸进系统导航区域。
@@ -64,7 +65,7 @@ enum class MainTab(
 @Composable
 fun BottomNavBar(
   selected: MainTab,
-  savedCount: Int,
+  updateCount: Int,
   onSelect: (MainTab) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -79,7 +80,7 @@ fun BottomNavBar(
       MainTab.entries.forEach { tab ->
         val isSelected = tab == selected
         val label = stringResource(tab.labelRes)
-        val count = if (tab == MainTab.LIBRARY) savedCount.coerceAtLeast(0) else 0
+        val count = if (tab == MainTab.LIBRARY) updateCount.coerceAtLeast(0) else 0
         val badgeText =
           when {
             count <= 0 -> null
@@ -87,7 +88,7 @@ fun BottomNavBar(
             else -> count.toString()
           }
         val description =
-          if (count > 0) stringResource(R.string.gn_tab_saved_with_count, label, count) else label
+          if (count > 0) stringResource(R.string.gn_tab_updates_with_count, label, count) else label
         Box(
           modifier =
             Modifier

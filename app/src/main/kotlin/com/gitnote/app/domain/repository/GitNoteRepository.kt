@@ -66,6 +66,12 @@ interface GitNoteRepository {
 
   fun observeStarRepos(): Flow<List<RepoCard>>
 
+  /**
+   * 底部“收藏”角标的实时数量：本地收藏或 GitHub Star 中有更新的仓库数（同一仓库只计一次）。
+   * 打开详情标记已读后减少，后续更新检查发现新的 commit/README SHA 后再增加。
+   */
+  fun observeLibraryUpdateCount(): Flow<Int>
+
   fun observeHiddenRepos(): Flow<List<RepoCard>>
 
   fun observeHistory(): Flow<List<HistoryItem>>
