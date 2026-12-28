@@ -284,7 +284,7 @@ class HotViewModelTest {
     assertTrue(repo.refreshCalls.isEmpty())
     assertFalse(viewModel.state.value.isInitialLoading)
 
-    // 从 Trending 的“总共”切到搜索热榜：保留总共范围，改走旧版 stars:>1000 查询。
+    // 从仓库趋势榜的“总共”切到区间涨星榜：保留总共范围，改走旧版 stars:>1000 查询。
     repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page, hasMore = true)) }
     viewModel.selectSource(HotSource.SEARCH)
     val call = repo.refreshCalls.single()
@@ -320,7 +320,7 @@ class HotViewModelTest {
     searchPage.value = listOf(repoCard(300), repoCard(301))
     assertEquals(listOf(300L, 301L), viewModel.state.value.cards.map { it.repo.id })
 
-    // 旧 Trending 流后续发射不得覆盖搜索热榜。
+    // 旧 Trending 流后续发射不得覆盖区间涨星榜。
     repo.trendingFlow(HotPeriod.TODAY).value = listOf(repoCard(1), repoCard(2))
     assertEquals(listOf(300L, 301L), viewModel.state.value.cards.map { it.repo.id })
 

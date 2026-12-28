@@ -16,8 +16,8 @@
     <string name="feed_period_all">总共</string>
     <string name="feed_hot_filter_open">选择时间范围</string>
     <string name="feed_hot_filter_description">筛选时间范围：%1$s</string>
-    <string name="feed_hot_source_trending">热门</string>
-    <string name="feed_hot_source_search">搜索热榜</string>
+    <string name="feed_hot_source_trending">仓库趋势榜</string>
+    <string name="feed_hot_source_search">区间涨星榜</string>
 
     <!-- 通用操作与列表状态 -->
     <string name="feed_action_search">搜索</string>
@@ -58,8 +58,8 @@
     <string name="feed_hot_trending_empty_message">可以重试，或切换时间范围和来源。</string>
     <string name="feed_hot_trending_empty_action">重新加载</string>
     <string name="feed_hot_trending_all_title">GitHub Trending 没有“总共”榜</string>
-    <string name="feed_hot_trending_all_message">请选择今天、七天或三十天；也可以切换到“搜索热榜”查看总共榜。</string>
-    <string name="feed_hot_trending_all_action">切换到搜索热榜</string>
+    <string name="feed_hot_trending_all_message">请选择今天、七天或三十天；也可以切换到“区间涨星榜”查看总共榜。</string>
+    <string name="feed_hot_trending_all_action">切换到区间涨星榜</string>
 
     <!-- 搜索页 -->
     <string name="feed_search_placeholder_repos">搜索仓库、功能或语言</string>

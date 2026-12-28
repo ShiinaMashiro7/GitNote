@@ -34,7 +34,7 @@ enum class HotSource(val key: String) {
  *
  * - Trending 来源由 [GitHubClient.getTrending] 抓取 `github.com/trending?since=...`，只有
  *   每日/每周/每月，没有“总共”榜；不使用下面的 Search 查询。
- * - [hotQuery] 仅用于 [HotSource.SEARCH] 的旧版“搜索热榜”：按创建时间窗口 + 最低 Star 过滤，
+ * - [hotQuery] 仅用于 [HotSource.SEARCH] 的“区间涨星榜”（旧称“搜索热榜”）：按创建时间窗口 + 最低 Star 过滤，
  *   再按当前总 Star 降序；它不表示期间新增 Star，也不等同于 GitHub Trending。
  */
 object FeedQueries {

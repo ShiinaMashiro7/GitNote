@@ -80,8 +80,8 @@ import com.gitnote.app.core.designsystem.theme.GitNoteSoft
 import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 
 /**
- * 热门页纯 UI：顶部左侧为时间范围筛选按钮（今天/七天/三十天/总共），其后为“热门（Trending）”
- * 与“搜索热榜”两个来源 tab，右侧为搜索图标；内容为行优先双列排名卡。
+ * 热门页纯 UI：顶部左侧为时间范围筛选按钮（今天/七天/三十天/总共），其后为“仓库趋势榜”
+ * 与“区间涨星榜”两个来源 tab，右侧为搜索图标；内容为行优先双列排名卡。
  * 排名徽标 01/02 叠加在卡片左上角；不展示任何虚假增长数字。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -141,7 +141,7 @@ internal fun HotScreen(
           }
           state.cards.isEmpty() -> {
             if (state.source == HotSource.TRENDING && state.period == HotPeriod.ALL) {
-              // Trending 没有“总共”榜：解释限制并给出一键切到“搜索热榜”的入口，不把 ALL 静默当月榜。
+              // Trending 没有“总共”榜：解释限制并给出一键切到“区间涨星榜”的入口，不把 ALL 静默当月榜。
               HotScrollableMessage {
                 EmptyState(
                   title = stringResource(R.string.feed_hot_trending_all_title),

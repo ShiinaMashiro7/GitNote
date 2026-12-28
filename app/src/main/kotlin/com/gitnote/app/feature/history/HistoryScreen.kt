@@ -202,6 +202,8 @@ private fun HistoryRow(
   val repo = item.repo
   val displayName = repo.name.ifBlank { repo.fullName }
   val description = repo.description?.takeIf { it.isNotBlank() } ?: repo.fullName
+  val translatedDescription =
+    item.translatedDescription?.takeIf { it.isNotBlank() && it != description }
   val openLabel = stringResource(R.string.history_repo_open, displayName)
   val deleteLabel = stringResource(R.string.history_action_delete, displayName)
   val timeLabel = historyRelativeTimeLabel(relativeTimeForHistory(item.lastViewedAt, now))
@@ -254,6 +256,17 @@ private fun HistoryRow(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+      if (translatedDescription != null) {
+        Spacer(Modifier.height(2.dp))
+        Text(
+          text = translatedDescription,
+          color = GitNoteMuted,
+          fontSize = 12.5.sp,
+          lineHeight = 18.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
       Spacer(Modifier.height(6.dp))
       Text(
         text = stringResource(R.string.history_meta, timeLabel, item.viewCount),

@@ -353,14 +353,6 @@ private fun AiOverviewIntro(state: AiQuickUiState, onGenerate: () -> Unit) {
       onClick = onGenerate,
       modifier = Modifier.fillMaxWidth(),
     )
-    Spacer(Modifier.height(10.dp))
-    Text(
-      text = stringResource(R.string.ai_quick_initial_privacy),
-      color = GitNoteMuted,
-      fontSize = 12.sp,
-      lineHeight = 18.sp,
-      textAlign = TextAlign.Center,
-    )
   }
 }
 
@@ -449,15 +441,6 @@ private fun AiOverviewResult(
       markdown = phase.result.output,
       modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
     )
-    Spacer(Modifier.height(8.dp))
-    Text(
-      text = stringResource(R.string.ai_quick_result_disclaimer),
-      color = GitNoteMuted,
-      fontSize = 12.sp,
-      lineHeight = 18.sp,
-      textAlign = TextAlign.Center,
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-    )
     Spacer(Modifier.height(16.dp))
     if (state.keyConfigured) {
       SecondaryButton(
@@ -468,15 +451,6 @@ private fun AiOverviewResult(
           ),
         onClick = onReanalyze,
         enabled = !state.regenerating,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-      )
-      Spacer(Modifier.height(8.dp))
-      Text(
-        text = stringResource(R.string.ai_overview_reanalyze_note),
-        color = GitNoteMuted,
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
-        textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
       )
     } else {

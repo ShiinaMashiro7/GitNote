@@ -599,7 +599,25 @@ class DefaultGitNoteRepository(
     observeCards(localStateDao.observeHiddenRepos())
 
   override fun observeHistory(): Flow<List<HistoryItem>> =
-    historyDao.observeHistory(StorageDefaults.HISTORY_LIMIT).map { rows -> rows.map { it.toHistoryItem() } }
+    combine(
+      historyDao.observeHistory(StorageDefaults.HISTORY_LIMIT),
+      observeSettings(),
+      descriptionTranslations,
+      descriptionRefreshTick,
+    ) { rows, settings, translations, _ ->
+      rows.map { row ->
+        val item = row.toHistoryItem()
+        val translation =
+          if (settings.translateRepoDescriptions) {
+            RepoCard(row.repo.toRepository())
+              .withDescriptionTranslation(settings, translations)
+              .translatedDescription
+          } else {
+            null
+          }
+        item.copy(translatedDescription = translation)
+      }
+    }
 
   override suspend fun setSaved(repoId: Long, saved: Boolean): AppResult<Unit> {
     if (repoId <= 0L) return failure(AppError.NotFound)
@@ -2068,36 +2086,43 @@ class DefaultGitNoteRepository(
   private fun observeCards(rows: Flow<List<RepoCardRow>>): Flow<List<RepoCard>> =
     combine(
       rows.map { list -> list.map { it.toRepoCard() } },
-      settingsStore.settings,
+      observeSettings(),
       descriptionTranslations,
       descriptionRefreshTick,
     ) { cards, settings, translations, _ ->
       if (!settings.translateRepoDescriptions) {
         cards
       } else {
-        val target = TranslationLanguages.normalize(settings.targetLanguage)
-        val signature = descriptionTranslationSignature(settings)
-        cards.map { card ->
-          val source = card.repo.description?.trim().orEmpty()
-          val cached = translations[card.repo.id]
-          // 已尝试过且配置匹配（包括“译文与原文相同”的有效结果）不再重复请求。
-          val cachedMatches = cached != null && cached.source == source && cached.signature == signature
-          val translation =
-            cached
-              ?.takeIf { cachedMatches }
-              ?.text
-              ?.takeIf { it.isNotBlank() && it != source }
-          if (
-            source.isNotEmpty() &&
-              descriptionNeedsTranslation(source, target) &&
-              !cachedMatches
-          ) {
-            scheduleDescriptionTranslation(card.repo.id, source, settings)
-          }
-          if (translation != null) card.copy(translatedDescription = translation) else card
-        }
+        cards.map { card -> card.withDescriptionTranslation(settings, translations) }
       }
     }
+
+  /**
+   * 给一条仓库卡片补上当前译文；若当前配置还没有有效译文，则触发后台翻译。
+   *
+   * 发现/热门/搜索、收藏、Star、作者、隐藏与历史全部复用这一入口，使用同一份内存译文缓存、
+   * 在途去重和失败冷却，避免某个列表漏接或重复请求。没有描述（或描述与目标语言相同）时直接跳过。
+   */
+  private fun RepoCard.withDescriptionTranslation(
+    settings: AppSettings,
+    translations: Map<Long, DescriptionTranslation>,
+  ): RepoCard {
+    val target = TranslationLanguages.normalize(settings.targetLanguage)
+    val signature = descriptionTranslationSignature(settings)
+    val source = repo.description?.trim().orEmpty()
+    val cached = translations[repo.id]
+    // 已尝试过且配置匹配（包括“译文与原文相同”的有效结果）不再重复请求。
+    val cachedMatches = cached != null && cached.source == source && cached.signature == signature
+    val translation =
+      cached
+        ?.takeIf { cachedMatches }
+        ?.text
+        ?.takeIf { it.isNotBlank() && it != source }
+    if (source.isNotEmpty() && descriptionNeedsTranslation(source, target) && !cachedMatches) {
+      scheduleDescriptionTranslation(repo.id, source, settings)
+    }
+    return if (translation != null) copy(translatedDescription = translation) else this
+  }
 
   /**
    * 翻译配置签名：任何会影响译文或可用性的设置变化都必须改变签名，避免展示/复用不匹配的旧译文。

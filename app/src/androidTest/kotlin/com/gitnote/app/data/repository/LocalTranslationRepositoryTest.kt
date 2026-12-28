@@ -7,7 +7,9 @@ import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.common.CacheKeys
 import com.gitnote.app.core.common.TimeProvider
+import com.gitnote.app.core.model.AiTask
 import com.gitnote.app.core.model.AppSettings
+import com.gitnote.app.core.model.AuthorRepoSort
 import com.gitnote.app.core.model.SearchSort
 import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.data.local.AiResultCacheEntity
@@ -98,13 +100,16 @@ class LocalTranslationRepositoryTest {
     )
   }
 
-  private fun repository(backgroundScope: CoroutineScope? = null): DefaultGitNoteRepository {
+  private fun repository(
+    backgroundScope: CoroutineScope? = null,
+    secretStore: SecretStore = MemorySecretStore(),
+  ): DefaultGitNoteRepository {
     val github = GitHubClient(httpClient = http, baseUrl = "https://api.github.com", tokenProvider = null)
     val auth = GitHubAuthClient(http, githubBaseUrl = "https://api.github.com", oauthBaseUrl = "https://github.com")
     return DefaultGitNoteRepository(
       db = db,
       settingsStore = settings,
-      secretStore = MemorySecretStore(),
+      secretStore = secretStore,
       github = github,
       authClient = auth,
       aiClient = AiClient(http),
@@ -360,6 +365,176 @@ class LocalTranslationRepositoryTest {
     }
   }
 
+  @Test
+  fun observeSavedRepos_autoTranslatesDescription(): Unit = runBlocking {
+    seedRepo(description = "Hello Saved")
+    backend.downloaded += "zh-CN"
+    backend.translateResult = { text -> AppResult.Success("译($text)") }
+    settings.state.value = settings.state.value.copy(translateRepoDescriptions = true)
+    db.localStateDao().setSaved(101L, true, now)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    try {
+      val repository = repository(backgroundScope = scope)
+      val cards =
+        withTimeout(5_000) {
+          repository.observeSavedRepos().first { it.firstOrNull()?.translatedDescription != null }
+        }
+      assertEquals("Hello Saved", cards.first().repo.description)
+      assertEquals("译(Hello Saved)", cards.first().translatedDescription)
+      assertEquals(listOf("Hello Saved"), backend.translateTexts)
+    } finally {
+      scope.cancel()
+    }
+  }
+
+  @Test
+  fun observeStarRepos_autoTranslatesDescription(): Unit = runBlocking {
+    seedRepo(description = "Hello Star")
+    backend.downloaded += "zh-CN"
+    backend.translateResult = { text -> AppResult.Success("译($text)") }
+    settings.state.value = settings.state.value.copy(translateRepoDescriptions = true)
+    db.starDao().confirmStarStatus(101L, isStarred = true, now = now)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    try {
+      val repository = repository(backgroundScope = scope)
+      val cards =
+        withTimeout(5_000) {
+          repository.observeStarRepos().first { it.firstOrNull()?.translatedDescription != null }
+        }
+      assertEquals("Hello Star", cards.first().repo.description)
+      assertEquals("译(Hello Star)", cards.first().translatedDescription)
+      assertEquals(listOf("Hello Star"), backend.translateTexts)
+    } finally {
+      scope.cancel()
+    }
+  }
+
+  @Test
+  fun observeAuthorRepos_autoTranslatesDescription(): Unit = runBlocking {
+    seedRepo(description = "Hello Author")
+    backend.downloaded += "zh-CN"
+    backend.translateResult = { text -> AppResult.Success("译($text)") }
+    settings.state.value = settings.state.value.copy(translateRepoDescriptions = true)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    try {
+      val repository = repository(backgroundScope = scope)
+      val cards =
+        withTimeout(5_000) {
+          repository
+            .observeAuthorRepos("octocat", AuthorRepoSort.ALL)
+            .first { it.firstOrNull()?.translatedDescription != null }
+        }
+      assertEquals("Hello Author", cards.first().repo.description)
+      assertEquals("译(Hello Author)", cards.first().translatedDescription)
+      assertEquals(listOf("Hello Author"), backend.translateTexts)
+    } finally {
+      scope.cancel()
+    }
+  }
+
+  @Test
+  fun observeHistory_autoTranslatesDescription(): Unit = runBlocking {
+    seedRepo(description = "Hello History")
+    backend.downloaded += "zh-CN"
+    backend.translateResult = { text -> AppResult.Success("译($text)") }
+    settings.state.value = settings.state.value.copy(translateRepoDescriptions = true)
+    db.historyDao().recordView(101L, now)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    try {
+      val repository = repository(backgroundScope = scope)
+      val items =
+        withTimeout(5_000) {
+          repository
+            .observeHistory()
+            .first { it.firstOrNull()?.translatedDescription != null }
+        }
+      assertEquals("Hello History", items.first().repo.description)
+      assertEquals("译(Hello History)", items.first().translatedDescription)
+      assertEquals(listOf("Hello History"), backend.translateTexts)
+    } finally {
+      scope.cancel()
+    }
+  }
+
+  @Test
+  fun observeHiddenRepos_autoTranslatesDescription(): Unit = runBlocking {
+    seedRepo(description = "Hello Hidden")
+    backend.downloaded += "zh-CN"
+    backend.translateResult = { text -> AppResult.Success("译($text)") }
+    settings.state.value = settings.state.value.copy(translateRepoDescriptions = true)
+    db.localStateDao().setHidden(101L, true, now)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    try {
+      val repository = repository(backgroundScope = scope)
+      val cards =
+        withTimeout(5_000) {
+          repository.observeHiddenRepos().first { it.firstOrNull()?.translatedDescription != null }
+        }
+      assertEquals("Hello Hidden", cards.first().repo.description)
+      assertEquals("译(Hello Hidden)", cards.first().translatedDescription)
+      assertEquals(listOf("Hello Hidden"), backend.translateTexts)
+    } finally {
+      scope.cancel()
+    }
+  }
+
+  @Test
+  fun observeSavedRepos_aiTranslationUsesConfiguredKeyAndCachedResult(): Unit = runBlocking {
+    seedRepo(description = "Hello AI")
+    val source = "Hello AI"
+    val sourceSha = CacheKeys.sha256Hex(source)
+    val aiSettings =
+      AppSettings(
+        translationEngine = TranslationEngine.AI,
+        translateRepoDescriptions = true,
+      )
+    settings.state.value = aiSettings
+    val cacheKey =
+      CacheKeys.aiCacheKey(
+        task = AiTask.META_TRANSLATION,
+        repoId = 101L,
+        sourceSha = sourceSha,
+        targetLanguage = "zh-CN",
+        provider = aiSettings.provider,
+        endpointFingerprint = CacheKeys.endpointFingerprint(aiSettings.baseUrl),
+        model = aiSettings.model,
+        promptVersion = 1,
+        preprocessVersion = StorageDefaults.AI_PREPROCESS_VERSION,
+      )
+    db.aiCacheDao().insert(
+      AiResultCacheEntity(
+        cacheKey = cacheKey,
+        repoId = 101L,
+        taskKind = AiTask.META_TRANSLATION.dbValue,
+        sourceSha = sourceSha,
+        targetLang = "zh-CN",
+        provider = aiSettings.provider,
+        endpointFingerprint = CacheKeys.endpointFingerprint(aiSettings.baseUrl),
+        model = aiSettings.model,
+        promptVersion = 1,
+        preprocessVersion = StorageDefaults.AI_PREPROCESS_VERSION,
+        outputText = "AI 译文",
+        createdAt = now,
+        lastUsedAt = now,
+      ),
+    )
+    db.localStateDao().setSaved(101L, true, now)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    try {
+      val secrets = MemorySecretStore(mapOf(SecretStore.AI_API_KEY to "test-key"))
+      val repository = repository(backgroundScope = scope, secretStore = secrets)
+      repository.ensureInitialized()
+      val cards =
+        withTimeout(5_000) {
+          repository.observeSavedRepos().first { it.firstOrNull()?.translatedDescription != null }
+        }
+      assertEquals("Hello AI", cards.first().repo.description)
+      assertEquals("AI 译文", cards.first().translatedDescription)
+    } finally {
+      scope.cancel()
+    }
+  }
+
   private class FakeLocalBackend : LocalTranslationBackend {
     val downloaded = mutableSetOf<String>()
     val translateTexts = mutableListOf<String>()
@@ -434,15 +609,23 @@ class LocalTranslationRepositoryTest {
     }
   }
 
-  private class MemorySecretStore : SecretStore {
-    override suspend fun put(key: String, value: String) = Unit
+  private class MemorySecretStore(initial: Map<String, String> = emptyMap()) : SecretStore {
+    private val values = initial.toMutableMap()
 
-    override suspend fun get(key: String): String? = null
+    override suspend fun put(key: String, value: String) {
+      values[key] = value
+    }
 
-    override suspend fun delete(key: String) = Unit
+    override suspend fun get(key: String): String? = values[key]
 
-    override suspend fun has(key: String): Boolean = false
+    override suspend fun delete(key: String) {
+      values.remove(key)
+    }
 
-    override suspend fun clearAll() = Unit
+    override suspend fun has(key: String): Boolean = values.containsKey(key)
+
+    override suspend fun clearAll() {
+      values.clear()
+    }
   }
 }

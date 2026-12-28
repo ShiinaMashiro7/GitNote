@@ -7,7 +7,6 @@
     <string name="ai_quick_fresh">刚刚生成</string>
     <string name="ai_quick_initial_title">生成 AI 速览</string>
     <string name="ai_quick_initial_desc">将使用 %1$s 总结 README 的要点、主要功能和使用前留意。只有你点击“生成速览”时才会发起请求。</string>
-    <string name="ai_quick_initial_privacy">不会改动你的收藏、Star 或 GitHub 账号。</string>
     <string name="ai_quick_no_key_title">先配置 AI 服务</string>
     <string name="ai_quick_no_key_message">还没有配置 API Key。请先在 AI 设置中填写 Base URL、模型名称和 Key，再回来生成速览。</string>
     <string name="ai_quick_no_key_action">去设置</string>
@@ -15,7 +14,6 @@
     <string name="ai_quick_generating_desc">正在使用 %1$s 处理 %2$s 的 README，可以随时取消。</string>
     <string name="ai_quick_generating_desc_no_repo">正在使用 %1$s 处理 README，可以随时取消。</string>
     <string name="ai_quick_cancel">取消</string>
-    <string name="ai_quick_result_disclaimer">内容由 AI 生成，仅供参考。</string>
 
     <!-- AI 速览独立页：本地优先、新鲜度校验与重新分析 -->
     <string name="ai_overview_loading_local">正在读取本地速览…</string>

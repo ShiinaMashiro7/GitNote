@@ -80,6 +80,8 @@ data class HistoryItem(
   val repo: Repository,
   val lastViewedAt: Long,
   val viewCount: Int,
+  /** 与原描述语言不同时的译文；仅在“预翻译仓库描述”开启时由仓库填入，展示在原描述下方。 */
+  val translatedDescription: String? = null,
 )
 
 data class Author(
