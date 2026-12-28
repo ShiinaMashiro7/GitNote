@@ -54,12 +54,11 @@
     <string name="detail_readme_failed">无法加载 README</string>
     <string name="detail_readme_refreshing">正在更新 README…</string>
     <string name="detail_readme_stale">README 可能不是最新，已显示缓存内容</string>
+    <string name="detail_translation_lazy_hint">译文按章节懒翻译：滑到哪译到哪，代码块与链接地址保持原文，未译部分先显示原文。</string>
+    <string name="detail_translation_block_loading">正在翻译本段…</string>
+    <string name="detail_translation_block_failed">本段翻译失败</string>
+    <string name="detail_translation_block_retry">重试本段</string>
     <string name="detail_readme_truncated">README 内容过长，已截断显示</string>
-    <string name="detail_translation_loading">正在生成译文…</string>
-    <string name="detail_translation_failed">译文生成失败</string>
-    <string name="detail_translation_request">生成译文</string>
-    <string name="detail_translation_retry">重试翻译</string>
-    <string name="detail_translation_prompt">暂无译文，点击下方按钮生成。</string>
     <string name="detail_star_on">已 Star</string>
     <string name="detail_star_off">Star</string>
     <string name="detail_star_pending">处理中…</string>
@@ -81,5 +80,4 @@
     <string name="detail_hide_title">隐藏这个项目？</string>
     <string name="detail_hide_message">隐藏后，该项目不再出现在发现和热门中，可在“我的”页面恢复。</string>
     <string name="detail_hide_confirm">隐藏</string>
-    <string name="detail_usage_title">翻译完成</string>
 </resources>

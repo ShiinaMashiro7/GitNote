@@ -265,6 +265,8 @@ class DatabaseConstraintTest {
     good(5, task = "readme_translation", output = "x".repeat(300_000)) // translation 上限
     good(6, task = "meta_translation", readmeSha = null, output = "x".repeat(8_000)) // meta 上限
     good(7, readmeSha = sha40, sourceSha = sha40, tokensIn = 0, tokensOut = 0)
+    // 块级翻译缓存：不挂整篇 README SHA（避免 README 更新时级联删除），source_sha 为 64 位块内容 hash。
+    good(8, task = "readme_translation_block", readmeSha = null, sourceSha = "b".repeat(64), output = "译文")
 
     // 输出长度与 task 关系
     bad(10, output = "x".repeat(20_001))
@@ -298,11 +300,15 @@ class DatabaseConstraintTest {
     bad(36, createdAt = 10, lastUsedAt = 9)
     // 组合外键：README 任务的 readme_sha 必须匹配当前 readme_cache.content_sha
     bad(37, readmeSha = "c".repeat(40), sourceSha = "c".repeat(40))
+    // 块级翻译缓存：readme_sha 必须为 NULL、source_sha 必须是 64 位、输出上限 300000
+    bad(38, task = "readme_translation_block", sourceSha = "b".repeat(64))
+    bad(39, task = "readme_translation_block", readmeSha = null, sourceSha = "b".repeat(40))
+    bad(40, task = "readme_translation_block", readmeSha = null, sourceSha = "b".repeat(64), output = "x".repeat(300_001))
     // UPDATE 也受约束
     rejected("UPDATE ai_result_cache SET output_text = '' WHERE cache_key = ?", key(1))
     rejected("UPDATE ai_result_cache SET task_kind = 'meta_translation' WHERE cache_key = ?", key(1))
     rejected("UPDATE ai_result_cache SET last_used_at = 5 WHERE cache_key = ?", key(1))
-    assertEquals(7, RawSql.count(db, "ai_result_cache"))
+    assertEquals(8, RawSql.count(db, "ai_result_cache"))
   }
 
   // ---- local_repo_state ----

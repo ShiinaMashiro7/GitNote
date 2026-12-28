@@ -37,7 +37,10 @@ object StorageDefaults {
   const val AI_TRANSLATION_MAX_OUTPUT: Int = 300_000
   const val AI_META_MAX_OUTPUT: Int = 8_000
   const val AI_PROMPT_VERSION: Int = 1
+  const val AI_TRANSLATION_BLOCK_PROMPT_VERSION: Int = 1
   const val AI_PREPROCESS_VERSION: Int = CacheKeys.AI_DEFAULT_PREPROCESS_VERSION
+  /** `ai_result_cache.task_kind`：README 分块翻译（readme_sha=null，source_sha=块内容 SHA-256）。 */
+  const val AI_TASK_TRANSLATION_BLOCK: String = "readme_translation_block"
   const val AI_PROVIDER_DEEPSEEK: String = "deepseek"
   const val AI_PROVIDER_CUSTOM: String = "custom"
   const val AI_DEFAULT_BASE_URL: String = AppSettings.DEFAULT_BASE_URL

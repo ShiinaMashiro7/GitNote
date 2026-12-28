@@ -138,7 +138,7 @@ object DatabaseConstraints {
   private val AI_RESULT_CACHE_RULES = listOf(
     Rule("length(NEW.cache_key) <> 64", "ai_result_cache.cache_key must be 64 chars"),
     Rule(
-      "NEW.task_kind NOT IN ('readme_summary', 'readme_translation', 'meta_translation')",
+      "NEW.task_kind NOT IN ('readme_summary', 'readme_translation', 'readme_translation_block', 'meta_translation')",
       "ai_result_cache.task_kind is invalid",
     ),
     Rule(
@@ -161,7 +161,10 @@ object DatabaseConstraints {
         " OR (NEW.task_kind = 'readme_translation' AND NEW.readme_sha IS NOT NULL AND NEW.source_sha = NEW.readme_sha" +
         " AND length(NEW.output_text) BETWEEN 1 AND 300000)" +
         " OR (NEW.task_kind = 'meta_translation' AND NEW.readme_sha IS NULL" +
-        " AND length(NEW.output_text) BETWEEN 1 AND 8000))",
+        " AND length(NEW.output_text) BETWEEN 1 AND 8000)" +
+        " OR (NEW.task_kind = 'readme_translation_block' AND NEW.readme_sha IS NULL" +
+        " AND length(NEW.source_sha) = 64" +
+        " AND length(NEW.output_text) BETWEEN 1 AND 300000))",
       "ai_result_cache violates task_kind/readme_sha/source_sha/output_text rules",
     ),
     Rule("NEW.tokens_in IS NOT NULL AND NEW.tokens_in < 0", "ai_result_cache.tokens_in must be >= 0"),

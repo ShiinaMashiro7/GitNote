@@ -71,19 +71,20 @@ systemProp.https.proxyPort=...
 
 ## AI（BYOK）
 
-在“我的 → AI 服务”填写 Base URL（默认 `https://api.deepseek.com`，必须 HTTPS）、模型名（默认 `deepseek-chat`）与自己的 API Key。Key 只在 Android Keystore 保护的本地存储中加密保存，界面只显示掩码，可移除；AI 只在用户点击“AI 速览/翻译”时调用，不自动发送 README，也没有内置免费额度。
+在“我的 → AI 服务”填写 Base URL（默认 `https://api.deepseek.com`，必须 HTTPS）、模型名（默认 `deepseek-chat`）与自己的 API Key。Key 只在 Android Keystore 保护的本地存储中加密保存，界面只显示掩码，可移除；AI 只在用户显式点击生成时调用，不自动发送 README，也没有内置免费额度；打开 AI 速览时若 README 尚未加载，会先补拉一次 README，再检查缓存或生成。
 
 点击“获取模型”会用当前 Base URL 和本次输入（或已保存）的 Key 请求 OpenAI 兼容的 `GET /models`，成功后从内嵌列表点选即可回填模型名；服务商不支持该接口或返回空列表时仍可手动填写模型名。获取模型不会保存 Key，也不会发送任何 README 内容；选好模型后仍需点“保存配置”。
 
-每次生成速览或翻译成功后，应用会弹出用量提示框：显示服务商返回的输入/输出/合计 Token；如果服务商在响应 `usage.cost` 中返回费用（例如 OpenRouter），还会显示 USD 费用，否则明确提示未返回，不套用可能过时的本地价格表。缓存命中不会弹窗，也没有本次消耗。“我的 → AI 累计用量”会累计真实调用返回的 Token 与费用（只统计服务商返回了 `usage` 的部分）；清理缓存不会清零，清除个人数据会清零。
+每次真实生成（非缓存）成功后，应用会在屏幕下方显示一条自动消失的小提示（系统 Toast），无需点击：简单显示本次合计 Token（输入 + 输出）；如果服务商在响应 `usage.cost` 中返回费用（例如 OpenRouter），还会显示 USD 费用，未返回的字段不显示，两者都没有时提示“服务商未返回用量信息”，不套用可能过时的本地价格表。缓存命中、失败或取消不显示提示，也没有本次消耗。按章节懒翻译时每个成功翻译的分块可能各显示一条提示，多个分块几乎同时完成时可能快速连续出现或互相覆盖。“我的 → AI 累计用量”会累计真实调用返回的 Token 与费用（只统计服务商返回了 `usage` 的部分）；清理缓存不会清零，清除个人数据会清零。
 
 ## README 展示与封面
 
 - 详情页 README 由原生 Compose 渲染（CommonMark + GFM 表格/删除线），并用纯 Kotlin 预处理器支持常见 README HTML：`<p>`/`<div>`/`<center>`、`<h1>`–`<h6>`、`<a>`、`<img>`、`<picture>`、`<details>`/`<summary>`、`<br>`、`<b>`/`<strong>`、`<i>`/`<em>`、`<code>`/`<pre>`、列表、表格、引用、`<hr>` 等；`<script>`/`<style>`/`<svg>`/`<iframe>` 等整段丢弃，不执行脚本、不使用 WebView。居中/宽度/颜色等排版属性会简化为常规文本流，HTML 只做语义降级。
 - README 中的相对图片地址与 GitHub raw 绝对图片地址统一解析到 jsDelivr CDN（`https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}`），因为 `raw.githubusercontent.com` 在部分网络会被 DNS 污染或阻断（本环境模拟器解析到 127.0.0.1）。已缓存的历史 raw 封面地址也会在图片请求时自动改写到 CDN。非 https 或加载失败的图片回退 alt 文本，不影响正文阅读。
-- 仓库封面（卡片与详情页兜底）优先使用 README 中第一张**非徽章**图片：Markdown `![]()` 或 HTML `<img>` 按出现顺序提取，相对路径自动解析，代码块/行内代码内的图片不计入；`shields.io`、badgen、codecov、GitHub workflow 等徽章会跳过。README 没有可用图片时保持原逻辑：`coverUrl` 为空则用渐变 + 首字母兜底。
+- 仓库封面：README 加载并写入缓存时，优先使用其中第一张**非徽章**图片更新封面——Markdown `![]()` 或 HTML `<img>` 按出现顺序提取，相对路径自动解析，代码块/行内代码内的图片不计入；`shields.io`、badgen、codecov、GitHub workflow 等徽章会跳过。列表不会后台预取 README，因此尚未打开过的仓库卡片先显示渐变 + 首字母占位；打开详情加载 README 后，封面会随缓存更新。README 没有可用图片时保持原逻辑（`coverUrl` 为空则用渐变 + 首字母兜底）。
 - 中文 README 优先：获取 README 时先读取仓库根目录文件列表，优先选择简体中文版（`README.zh-CN.md`、`README_CN.md`、`README_zh.md`、`README_zh-CN.md` 等），其次繁体中文版（`README.zh-TW.md`、`README_zh-Hant.md` 等），最后才是默认 README（`README.md` 等）；`README.ja.md` 等非中文语言变体忽略。根目录没有可识别 README 时回退 GitHub `/readme` 接口，保留 `.github/`、`docs/` 等位置；仅根目录中的中文 README 会被自动识别。
-- 异步预加载：列表先展示标题和描述；feed/作者页元数据落库后，后台按批预取 README（每次列表加载最多 8 个），预取完成后自动更新 README 封面，点进详情可直接读缓存。同一进程内对无 README 的仓库 30 分钟内不重复尝试；GitHub core 配额不足、遇到限流或离线时立即停止预取，不阻塞浏览。
+- README 按需加载：列表只取仓库元数据，不后台预取 README；进入详情时调用 `refreshReadme`（无缓存、超过 24 小时或仓库有更新时抓取），正文写入 `readme_cache`（最多 300,000 字符 / 512 KiB），不保存 README 的原始 URL（图片地址在渲染时由 `owner/repo/branch` 解析）。点击 AI 速览时若 README 尚未加载，会先自动补拉一次再检查缓存或生成；确实没有 README 时才提示无可用 README。
+- 译文按章节懒翻译：切到“译文”后不整篇请求，只对滑入可见/预取范围的分块逐块调用 AI；已译分块按内容 hash 缓存，未译/翻译中/失败时继续显示原文；失败块只有点击“重试本段”才重新请求；代码块、行内代码与链接地址通过占位符保护保持原文；超长章节只在结构之外的空行拆分（目标上限约 6000 字，单个不可拆块可超过）。README 换版时页面上的旧译文状态清空并取消在途块请求，内容未变的块可复用磁盘缓存。
 - 图片预加载：列表加载后用 Coil 预取封面和作者头像（`https://github.com/{login}.png`，重定向到 GitHub 头像服务）；详情页作者头像使用同一地址，列表里的作者页与作者搜索结果也会预取已显示的头像。
 
 ## 收藏与更新提醒

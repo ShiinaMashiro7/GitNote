@@ -17,18 +17,18 @@ enum class DetailActionError {
   HIDE,
 }
 
-enum class TranslationStatus {
+/** 单个翻译分块的状态；按内容 hash 索引，README 变化后相同内容仍可复用。 */
+enum class BlockTranslationStatus {
   IDLE,
   LOADING,
   SUCCESS,
   ERROR,
 }
 
-/** 译文展示状态；只保存成功且非空的生成/缓存结果。 */
-data class TranslationUiState(
-  val status: TranslationStatus = TranslationStatus.IDLE,
-  val text: String = "",
-  val readmeSha: String? = null,
+/** 一个翻译分块的展示状态；成功时 [text] 为完整译文，失败时保留 [error] 供重试。 */
+data class TranslationBlockState(
+  val status: BlockTranslationStatus = BlockTranslationStatus.IDLE,
+  val text: String? = null,
   val error: AppError? = null,
 )
 
@@ -46,10 +46,14 @@ data class DetailUiState(
   val readmeChecked: Boolean = false,
   val readmeRefreshFailed: Boolean = false,
   val readmeError: AppError? = null,
-  val translation: TranslationUiState = TranslationUiState(),
   /**
-   * 本次真实生成译文（非缓存命中）返回的用量提示；null 表示不展示弹窗。
-   * 纯缓存命中、开始新翻译请求、README 变化丢弃旧译文时都会保持/置为 null。
+   * 按翻译分块内容 hash 索引的译文状态；只有用户切到“译文”后滑到/接近该分块才会加载，
+   * 未加载或不可翻译的块由 UI 继续显示原文。README 变化时清空（磁盘块缓存仍按内容 hash 复用）。
+   */
+  val blockTranslations: Map<String, TranslationBlockState> = emptyMap(),
+  /**
+   * 一次性的 AI 用量提示（Toast 自动消失、无需点击）；null 表示不展示。
+   * 缓存命中/失败/取消不设置；显示后由 UI 调用 dismiss 清空。
    */
   val aiUsageNotice: AiUsageNotice? = null,
   val showTranslation: Boolean = false,
@@ -125,22 +129,3 @@ fun shouldRefreshReadme(
 /** 仅当仓库 htmlUrl 是合法 https 地址时才允许外部打开；非 https 返回 null。 */
 fun safeGithubUrl(repo: Repository?): String? =
   repo?.htmlUrl?.trim()?.takeIf { TextUtils.isHttpsUrl(it) }
-
-/**
- * 把最新观察到的 README 内容 SHA 与译文状态对齐：README 变化时丢弃旧译文，
- * 且不在查看译文时自动发起请求（由 UI 显示“生成译文”入口等待用户动作）。
- */
-fun reconcileTranslation(
-  current: TranslationUiState,
-  showTranslation: Boolean,
-  detail: RepoDetail?,
-): Pair<TranslationUiState, Boolean> {
-  val sha = detail?.readme?.contentSha
-  if (sha == null) {
-    return TranslationUiState() to false
-  }
-  if (current.readmeSha != null && current.readmeSha != sha) {
-    return TranslationUiState() to showTranslation
-  }
-  return current to showTranslation
-}

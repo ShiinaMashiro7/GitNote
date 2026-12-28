@@ -140,11 +140,30 @@ interface GitNoteRepository {
    */
   suspend fun fetchAiModels(baseUrl: String, apiKey: String? = null): AppResult<List<String>>
 
-  /** 按当前模型/端点/README SHA 等查缓存；未命中返回 Success(null)。 */
+  /**
+   * 按当前模型/端点/README SHA 等查缓存；未命中返回 Success(null)。
+   * README 摘要/翻译在 README 尚未加载时会先按需补拉（不要求 AI Key）：补拉失败原样返回，
+   * 仓库确实没有 README 时返回 `Validation(AppError.README_MISSING)`。
+   */
   suspend fun findCachedAi(task: AiTask, repoId: Long): AppResult<AiResult?>
 
-  /** 未命中时调用 AI；完整非空成功才缓存。取消/失败/空输出不得写缓存。 */
+  /**
+   * 未命中时调用 AI；完整非空成功才缓存。取消/失败/空输出不得写缓存。
+   * README 摘要/翻译在 Key/Base URL 校验通过后、计算缓存键前，若 README 尚未加载会先按需补拉：
+   * 补拉失败原样返回，仓库确实没有 README 时返回 `Validation(AppError.README_MISSING)`；
+   * 已存在的 README 不额外刷新。
+   */
   suspend fun generateAi(task: AiTask, repoId: Long): AppResult<AiResult>
+
+  /**
+   * 懒翻译单个 README 片段（块级缓存，不要求 README 行已存在，也不依赖整篇 README SHA）。
+   *
+   * @param blockHash 片段内容的 SHA-256（[MarkdownTranslationSection.contentHash] / `CacheKeys.sha256Hex(markdown)`）；
+   *   同时作为缓存行的 source_sha 与缓存键的一部分。
+   * @param markdown 片段原文；超过输入上限时直接返回 Validation，不截断。
+   * 缓存命中返回 `cached=true` 且不记录用量；仅真实调用成功、输出非空且占位符完整还原时写入缓存并累计用量。
+   */
+  suspend fun translateReadmeBlock(repoId: Long, blockHash: String, markdown: String): AppResult<AiResult>
 
   // ---- 缓存 / 个人数据 ----
   suspend fun clearCaches(): AppResult<Unit>

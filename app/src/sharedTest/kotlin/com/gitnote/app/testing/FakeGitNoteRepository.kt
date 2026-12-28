@@ -123,6 +123,12 @@ open class FakeGitNoteRepository : GitNoteRepository {
 
   override suspend fun generateAi(task: AiTask, repoId: Long): AppResult<AiResult> = notStubbed("generateAi")
 
+  override suspend fun translateReadmeBlock(
+    repoId: Long,
+    blockHash: String,
+    markdown: String,
+  ): AppResult<AiResult> = notStubbed("translateReadmeBlock")
+
   override suspend fun clearCaches(): AppResult<Unit> = notStubbed("clearCaches")
 
   override suspend fun clearPersonalData(): AppResult<Unit> = notStubbed("clearPersonalData")

@@ -183,27 +183,4 @@ class DetailLogicTest {
     assertEquals(StarUiAction.Toggle(true), starUiAction(detail(starred = false), loggedIn = true))
     assertEquals(StarUiAction.Toggle(false), starUiAction(detail(starred = true), loggedIn = true))
   }
-
-  @Test
-  fun reconcileTranslation_dropsOldResultWhenReadmeShaChanges_withoutAutoRequest() {
-    val current = TranslationUiState(status = TranslationStatus.SUCCESS, text = "旧译文", readmeSha = "sha-old")
-
-    val sameReadme = reconcileTranslation(current, showTranslation = true, detail = detail(readme = readme(sha = "sha-old")))
-    assertEquals(current, sameReadme.first)
-    assertTrue(sameReadme.second)
-
-    val changed = reconcileTranslation(current, showTranslation = true, detail = detail(readme = readme(sha = "sha-new")))
-    assertEquals(TranslationUiState(), changed.first)
-    assertEquals(TranslationStatus.IDLE, changed.first.status)
-    assertTrue(changed.second)
-
-    val noReadme = reconcileTranslation(current, showTranslation = true, detail = detail(readme = null))
-    assertEquals(TranslationUiState(), noReadme.first)
-    assertFalse(noReadme.second)
-
-    val idle = TranslationUiState()
-    val stillIdle = reconcileTranslation(idle, showTranslation = true, detail = detail(readme = readme(sha = "sha-1")))
-    assertEquals(TranslationStatus.IDLE, stillIdle.first.status)
-    assertTrue(stillIdle.second)
-  }
 }

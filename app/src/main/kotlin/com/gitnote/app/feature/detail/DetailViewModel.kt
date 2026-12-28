@@ -9,7 +9,6 @@ import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.common.getOrNull
 import com.gitnote.app.core.common.runCatchingSuspend
-import com.gitnote.app.core.model.AiTask
 import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.toUsageNotice
@@ -44,7 +43,8 @@ sealed interface DetailEvent {
  *   已有缓存 README 时保留展示并提示 stale。
  * - 首次成功展示仓库内容后调用一次 [GitNoteRepository.onDetailOpened]；登录态通过
  *   [GitNoteRepository.syncStarStatus] 对账 Star（不自动执行公开写入）。
- * - README 译文只在用户切到“译文”后查询缓存/生成，不在进入页面时自动请求。
+ * - README 译文按章节分块懒翻译：只有用户切到“译文”后滑到/接近某个分块才请求该块，
+ *   块级缓存按内容 hash 复用；不在进入页面时自动翻译，也不因 README 小改动丢弃未变化块的磁盘缓存。
  */
 class DetailViewModel(
   private val repository: GitNoteRepository,
@@ -62,7 +62,8 @@ class DetailViewModel(
   private var initialJob: Job? = null
   private var readmeJob: Job? = null
   private var starJob: Job? = null
-  private var translationJob: Job? = null
+  private val blockTranslationJobs = mutableMapOf<String, Job>()
+  private var translationReadmeSha: String? = null
 
   init {
     observeDetail()
@@ -73,16 +74,21 @@ class DetailViewModel(
   private fun observeDetail() {
     viewModelScope.launch {
       repository.observeRepoDetail(repoId).collect { detail ->
+        val newSha = detail?.readme?.contentSha
+        // README 换版（含变为无 README）时丢弃页面上旧分块的状态与在途任务；
+        // 磁盘块缓存按内容 hash 保存，不受 README SHA 变化影响，新 README 中相同内容仍可复用。
+        val invalidated = translationReadmeSha != null && translationReadmeSha != newSha
+        if (invalidated) {
+          blockTranslationJobs.values.forEach { it.cancel() }
+          blockTranslationJobs.clear()
+        }
+        translationReadmeSha = newSha
         _uiState.update { state ->
-          val (translation, showTranslation) =
-            reconcileTranslation(state.translation, state.showTranslation, detail)
-          // README 变化/缺失导致旧译文被丢弃时，旧译文对应的用量提示也一并清掉，避免残留。
-          val translationInvalidated = translation != state.translation
           state.copy(
             detail = detail,
-            translation = translation,
-            showTranslation = showTranslation,
-            aiUsageNotice = if (translationInvalidated) null else state.aiUsageNotice,
+            blockTranslations = if (invalidated) emptyMap() else state.blockTranslations,
+            aiUsageNotice = if (invalidated) null else state.aiUsageNotice,
+            showTranslation = if (newSha == null) false else state.showTranslation,
           )
         }
         // 缓存或刷新结果只要已经出现在页面上，就只记录一次“已打开”。
@@ -270,104 +276,84 @@ class DetailViewModel(
       }
   }
 
-  /** 切换原文/译文；只有切到译文时才查询缓存并按需生成，进入页面时不会自动请求。 */
+  /**
+   * 切换原文/译文。切到译文时只打开译文模式，不整篇请求；具体分块由 LazyColumn 的可见项
+   * 通过 [onTranslationBlockVisible] 触发，滑到哪翻译哪。
+   */
   fun setShowTranslation(show: Boolean) {
+    // 没有 README 时没有可翻译内容，不能仅靠状态回调进入译文模式。
+    if (show && _uiState.value.detail?.readme == null) return
     _uiState.update { it.copy(showTranslation = show) }
-    if (show) requestTranslation()
   }
 
-  fun retryTranslation() {
-    if (_uiState.value.translation.status == TranslationStatus.LOADING) return
-    requestTranslation()
+  /** 某个翻译分块进入可见范围/预取范围：仅当尚未加载时请求（失败块不自动重试）。 */
+  fun onTranslationBlockVisible(blockHash: String, markdown: String) {
+    requestTranslationBlock(blockHash, markdown, retry = false)
   }
 
-  /** 用户关闭“翻译完成”的用量提示框；不影响译文展示。 */
+  /** 用户点击某个失败分块的“重试”：重新请求该块。 */
+  fun retryTranslationBlock(blockHash: String, markdown: String) {
+    requestTranslationBlock(blockHash, markdown, retry = true)
+  }
+
+  /** 用户关闭/已展示 AI 用量小提示；只清一次性的通知，不影响任何译文或结果。 */
   fun dismissAiUsageNotice() {
     _uiState.update { it.copy(aiUsageNotice = null) }
   }
 
-  private fun requestTranslation() {
+  private fun requestTranslationBlock(blockHash: String, markdown: String, retry: Boolean) {
     val state = _uiState.value
-    val detail = state.detail ?: return
-    val readme = detail.readme ?: return
-    val sha = readme.contentSha
-    val current = state.translation
-    if (current.readmeSha == sha &&
-      (current.status == TranslationStatus.SUCCESS || current.status == TranslationStatus.LOADING)
-    ) {
-      return
+    if (!state.showTranslation) return
+    if (state.detail?.readme == null) return
+    if (blockHash.isBlank() || markdown.isBlank()) return
+    val current = state.blockTranslations[blockHash]
+    when (current?.status) {
+      BlockTranslationStatus.LOADING, BlockTranslationStatus.SUCCESS -> return
+      BlockTranslationStatus.ERROR -> if (!retry) return
+      else -> Unit
     }
-    if (translationJob?.isActive == true) return
+    if (blockTranslationJobs[blockHash]?.isActive == true) return
     _uiState.update {
       it.copy(
-        translation = TranslationUiState(status = TranslationStatus.LOADING, readmeSha = sha),
-        // 开始任何新翻译请求（含重试）都先清掉上一次的用量提示，避免提示与本次结果错配。
-        aiUsageNotice = null,
+        blockTranslations =
+          it.blockTranslations + (blockHash to TranslationBlockState(BlockTranslationStatus.LOADING)),
       )
     }
-    translationJob =
+    val job =
       viewModelScope.launch {
-        val cachedResult = repository.findCachedAi(AiTask.README_TRANSLATION, repoId)
-        // 只有本次真正调用 generateAi 且返回非缓存、非空结果时才提示用量；
-        // 纯缓存命中（包括缓存内容自带 tokens/cost）不提示，因为没有产生本次消耗。
-        var generatedNotice: AiUsageNotice? = null
-        val result: AppResult<String> =
-          when (cachedResult) {
-            is AppResult.Success -> {
-              val cached = cachedResult.value
-              if (cached != null && cached.output.isNotBlank()) {
-                AppResult.Success(cached.output)
-              } else {
-                when (val generated = repository.generateAi(AiTask.README_TRANSLATION, repoId)) {
-                  is AppResult.Success -> {
-                    if (!generated.value.cached && generated.value.output.isNotBlank()) {
-                      generatedNotice = generated.value.toUsageNotice()
-                    }
-                    AppResult.Success(generated.value.output)
-                  }
-                  is AppResult.Failure -> generated
-                }
-              }
-            }
-            is AppResult.Failure -> cachedResult
-          }
-        // README 在请求期间已变化时丢弃旧结果，避免把旧译文展示到新 README 上；
-        // 此时也不更新 aiUsageNotice（请求开始时已清空，旧提示不会残留）。
-        if (_uiState.value.detail?.readme?.contentSha != sha) return@launch
+        val result = repository.translateReadmeBlock(repoId, blockHash, markdown)
+        blockTranslationJobs.remove(blockHash)
         _uiState.update { currentState ->
-          currentState.copy(
-            translation =
-              when (result) {
-                is AppResult.Success ->
-                  if (result.value.isNotBlank()) {
-                    TranslationUiState(
-                      status = TranslationStatus.SUCCESS,
-                      text = result.value,
-                      readmeSha = sha,
-                    )
-                  } else {
-                    TranslationUiState(
-                      status = TranslationStatus.ERROR,
-                      readmeSha = sha,
-                      error = AppError.Unknown(IllegalStateException("empty translation")),
-                    )
-                  }
-                is AppResult.Failure ->
-                  TranslationUiState(
-                    status = TranslationStatus.ERROR,
-                    readmeSha = sha,
-                    error = result.error,
+          val blockState =
+            when (result) {
+              is AppResult.Success ->
+                if (result.value.output.isNotBlank()) {
+                  TranslationBlockState(
+                    status = BlockTranslationStatus.SUCCESS,
+                    text = result.value.output,
                   )
-              },
+                } else {
+                  TranslationBlockState(
+                    status = BlockTranslationStatus.ERROR,
+                    error = AppError.Unknown(IllegalStateException("empty translation")),
+                  )
+                }
+              is AppResult.Failure ->
+                TranslationBlockState(status = BlockTranslationStatus.ERROR, error = result.error)
+            }
+          currentState.copy(
+            blockTranslations = currentState.blockTranslations + (blockHash to blockState),
+            // 只有真实调用（非缓存命中）且成功非空时才给一次性用量提示；失败/缓存不提示。
             aiUsageNotice =
-              if (result is AppResult.Success && result.value.isNotBlank()) {
-                generatedNotice
+              if (result is AppResult.Success && !result.value.cached && result.value.output.isNotBlank()) {
+                result.value.toUsageNotice()
               } else {
-                null
+                currentState.aiUsageNotice
               },
           )
         }
       }
+    blockTranslationJobs[blockHash] = job
   }
 
   companion object {

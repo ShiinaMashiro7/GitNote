@@ -21,6 +21,11 @@ internal fun aiErrorText(error: AppError): String =
     AppError.Cancelled -> stringResource(R.string.ai_error_cancelled)
     AppError.NotConfigured -> stringResource(R.string.ai_error_not_configured)
     is AppError.Http -> stringResource(R.string.ai_error_http, error.code)
-    is AppError.Validation -> stringResource(R.string.ai_error_validation, error.reason)
+    is AppError.Validation ->
+      if (error.reason == AppError.README_MISSING) {
+        stringResource(R.string.ai_error_readme_missing)
+      } else {
+        stringResource(R.string.ai_error_validation, error.reason)
+      }
     is AppError.Unknown -> stringResource(R.string.ai_error_unknown)
   }

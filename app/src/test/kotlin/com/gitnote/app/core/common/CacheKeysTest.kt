@@ -289,6 +289,132 @@ class CacheKeysTest {
   }
 
   @Test
+  fun readmeBlockCacheKey_matchesDocumentedCanonicalString() {
+    val blockHash = "c".repeat(64)
+    val canonical = "v1|readme_translation_block|repo=42|block_sha=$blockHash|lang=zh-CN|provider=deepseek" +
+      "|endpoint=$deepSeekFingerprint|model=deepseek-chat|prompt=1|preprocess=1"
+    assertEquals(
+      canonical,
+      CacheKeys.readmeBlockCanonicalString(
+        repoId = 42,
+        blockHash = blockHash,
+        targetLanguage = "zh-CN",
+        provider = "deepseek",
+        endpointFingerprint = deepSeekFingerprint,
+        model = "deepseek-chat",
+        promptVersion = 1,
+      ),
+    )
+    assertEquals(
+      "a297bac6247433f5a76f5fbbaf0a291aa2cd183a313442a3914f9c5d566e7e25",
+      CacheKeys.readmeBlockCacheKey(
+        repoId = 42,
+        blockHash = blockHash,
+        targetLanguage = "zh-CN",
+        provider = "deepseek",
+        endpointFingerprint = deepSeekFingerprint,
+        model = "deepseek-chat",
+        promptVersion = 1,
+      ),
+    )
+    assertEquals(
+      CacheKeys.sha256Hex(canonical),
+      CacheKeys.readmeBlockCacheKey(
+        repoId = 42,
+        blockHash = blockHash,
+        targetLanguage = "zh-CN",
+        provider = "deepseek",
+        endpointFingerprint = deepSeekFingerprint,
+        model = "deepseek-chat",
+        promptVersion = 1,
+        preprocessVersion = 1,
+      ),
+    )
+    assertTrue(hex64.matches(CacheKeys.readmeBlockCacheKey(42, blockHash, "zh-CN", "deepseek", deepSeekFingerprint, "deepseek-chat", 1)))
+  }
+
+  @Test
+  fun readmeBlockCacheKey_isStableAndSensitiveToBlockAndConfigDimensions() {
+    fun key(
+      repoId: Long = 42,
+      blockHash: String = "c".repeat(64),
+      lang: String = "zh-CN",
+      provider: String = "deepseek",
+      endpoint: String = deepSeekFingerprint,
+      model: String = "deepseek-chat",
+      prompt: Int = 1,
+      preprocess: Int = 1,
+    ) = CacheKeys.readmeBlockCacheKey(
+      repoId = repoId,
+      blockHash = blockHash,
+      targetLanguage = lang,
+      provider = provider,
+      endpointFingerprint = endpoint,
+      model = model,
+      promptVersion = prompt,
+      preprocessVersion = preprocess,
+    )
+
+    val base = key()
+    assertEquals(base, key())
+    assertNotEquals(base, key(repoId = 43))
+    assertNotEquals(base, key(blockHash = "d".repeat(64)))
+    assertNotEquals(base, key(lang = "en"))
+    assertNotEquals(base, key(provider = "custom"))
+    assertNotEquals(base, key(endpoint = CacheKeys.endpointFingerprint("https://api.deepseek.com/v1")))
+    assertNotEquals(base, key(model = "deepseek-reasoner"))
+    assertNotEquals(base, key(prompt = 2))
+    assertNotEquals(base, key(preprocess = 2))
+    // 块级缓存键与整篇 README 翻译键使用不同任务命名空间，即使 source SHA 相同也不相等。
+    assertNotEquals(
+      base,
+      CacheKeys.aiCacheKey(
+        task = AiTask.README_TRANSLATION,
+        repoId = 42,
+        readmeSha = "c".repeat(64),
+        targetLanguage = "zh-CN",
+        provider = "deepseek",
+        endpointFingerprint = deepSeekFingerprint,
+        model = "deepseek-chat",
+        promptVersion = 1,
+      ),
+    )
+  }
+
+  @Test
+  fun readmeBlockCacheKey_rejectsInvalidInput() {
+    val hash = "c".repeat(64)
+    fun call(
+      repoId: Long = 42,
+      blockHash: String = hash,
+      lang: String = "zh-CN",
+      provider: String = "deepseek",
+      endpoint: String = deepSeekFingerprint,
+      model: String = "deepseek-chat",
+      prompt: Int = 1,
+      preprocess: Int = 1,
+    ) = CacheKeys.readmeBlockCacheKey(
+      repoId = repoId,
+      blockHash = blockHash,
+      targetLanguage = lang,
+      provider = provider,
+      endpointFingerprint = endpoint,
+      model = model,
+      promptVersion = prompt,
+      preprocessVersion = preprocess,
+    )
+
+    assertThrows(IllegalArgumentException::class.java) { call(repoId = 0) }
+    assertThrows(IllegalArgumentException::class.java) { call(blockHash = "  ") }
+    assertThrows(IllegalArgumentException::class.java) { call(lang = " ") }
+    assertThrows(IllegalArgumentException::class.java) { call(provider = " ") }
+    assertThrows(IllegalArgumentException::class.java) { call(endpoint = " ") }
+    assertThrows(IllegalArgumentException::class.java) { call(model = " ") }
+    assertThrows(IllegalArgumentException::class.java) { call(prompt = 0) }
+    assertThrows(IllegalArgumentException::class.java) { call(preprocess = 0) }
+  }
+
+  @Test
   fun searchAndAuthorKeys_rejectInvalidPagination() {
     assertThrows(IllegalArgumentException::class.java) { CacheKeys.searchCacheKey("q", 0, SearchSort.STARS) }
     assertThrows(IllegalArgumentException::class.java) { CacheKeys.searchCacheKey("q", 1, SearchSort.STARS, 101) }

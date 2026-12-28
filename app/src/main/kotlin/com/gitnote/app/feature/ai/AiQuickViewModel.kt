@@ -130,7 +130,7 @@ class AiQuickViewModel(
     _state.update { reduceAiQuick(it, AiQuickAction.CancelRequested) }
   }
 
-  /** 用户关闭“速览已生成”的用量提示框；不影响已生成的结果或状态机。 */
+  /** Toast 展示后清空一次性用量通知；不影响已生成的结果或状态机。 */
   fun dismissUsageNotice() {
     _state.update { reduceAiQuick(it, AiQuickAction.UsageNoticeDismissed) }
   }

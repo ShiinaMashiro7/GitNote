@@ -176,5 +176,60 @@ object CacheKeys {
     ),
   )
 
+  // ---- README 块级翻译缓存键 ----
+
+  /**
+   * README 分块翻译规范串（单行 UTF-8）：
+   * `v1|readme_translation_block|repo={repoId}|block_sha={blockHash}|lang=...|provider=...|endpoint=...|model=...|prompt=...|preprocess=...`
+   *
+   * 与整篇 README 翻译不同，这里以 [blockHash]（片段内容的 SHA-256）而非整篇 README SHA 定位缓存，
+   * 因此 README 更新后未变化的片段仍可命中。输入值按原样拼接，不做 trim/小写。
+   */
+  fun readmeBlockCanonicalString(
+    repoId: Long,
+    blockHash: String,
+    targetLanguage: String,
+    provider: String,
+    endpointFingerprint: String,
+    model: String,
+    promptVersion: Int,
+    preprocessVersion: Int = AI_DEFAULT_PREPROCESS_VERSION,
+  ): String {
+    require(repoId > 0) { "repoId must be > 0" }
+    require(blockHash.isNotBlank()) { "blockHash must not be blank" }
+    require(targetLanguage.isNotBlank()) { "targetLanguage must not be blank" }
+    require(provider.isNotBlank()) { "provider must not be blank" }
+    require(endpointFingerprint.isNotBlank()) { "endpointFingerprint must not be blank" }
+    require(model.isNotBlank()) { "model must not be blank" }
+    require(promptVersion >= 1) { "promptVersion must be >= 1" }
+    require(preprocessVersion >= 1) { "preprocessVersion must be >= 1" }
+    return "$VERSION|readme_translation_block|repo=$repoId|block_sha=$blockHash" +
+      "|lang=$targetLanguage|provider=$provider|endpoint=$endpointFingerprint|model=$model" +
+      "|prompt=$promptVersion|preprocess=$preprocessVersion"
+  }
+
+  /** README 分块翻译缓存键：`sha256Hex(readmeBlockCanonicalString(...))`。 */
+  fun readmeBlockCacheKey(
+    repoId: Long,
+    blockHash: String,
+    targetLanguage: String,
+    provider: String,
+    endpointFingerprint: String,
+    model: String,
+    promptVersion: Int,
+    preprocessVersion: Int = AI_DEFAULT_PREPROCESS_VERSION,
+  ): String = sha256Hex(
+    readmeBlockCanonicalString(
+      repoId = repoId,
+      blockHash = blockHash,
+      targetLanguage = targetLanguage,
+      provider = provider,
+      endpointFingerprint = endpointFingerprint,
+      model = model,
+      promptVersion = promptVersion,
+      preprocessVersion = preprocessVersion,
+    ),
+  )
+
   private val WHITESPACE_REGEX = Regex("\\s+")
 }

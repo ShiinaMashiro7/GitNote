@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,9 +55,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
+import com.gitnote.app.core.common.MarkdownTranslationSection
+import com.gitnote.app.core.common.MarkdownTranslationSections
 import com.gitnote.app.core.common.ReadmeMedia
 import com.gitnote.app.core.common.githubAvatarUrl
-import com.gitnote.app.core.designsystem.components.AiUsageDialog
+import com.gitnote.app.core.designsystem.components.AiUsageToastEffect
 import com.gitnote.app.core.designsystem.components.CoverArt
 import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
@@ -107,7 +112,8 @@ fun DetailScreen(
   onRetry: () -> Unit,
   onRetryReadme: () -> Unit,
   onShowTranslation: (Boolean) -> Unit,
-  onRetryTranslation: () -> Unit,
+  onTranslationBlockVisible: (blockHash: String, markdown: String) -> Unit,
+  onRetryTranslationBlock: (blockHash: String, markdown: String) -> Unit,
   onDismissAiUsage: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -125,6 +131,12 @@ fun DetailScreen(
         currentRepo.name,
         detail.readme?.branch?.takeIf { it.isNotBlank() } ?: currentRepo.defaultBranch,
       )
+    }
+
+  // 译文模式按章节分块渲染：块 hash 用于稳定 key、块级缓存与翻译状态索引。
+  val translationSections =
+    remember(detail?.readme?.markdown) {
+      detail?.readme?.markdown?.let { MarkdownTranslationSections.split(it) }.orEmpty()
     }
 
   Column(modifier = modifier.fillMaxSize().background(GitNoteSurface)) {
@@ -210,17 +222,16 @@ fun DetailScreen(
             modifier = Modifier.padding(horizontal = 16.dp),
           )
         }
-        item(key = "detail-readme") {
-          DetailReadmeSection(
-            state = state,
-            readme = detail.readme,
-            onRetryReadme = onRetryReadme,
-            onShowTranslation = onShowTranslation,
-            onRetryTranslation = onRetryTranslation,
-            baseUrl = readmeBaseUrl,
-            modifier = Modifier.fillMaxWidth(),
-          )
-        }
+        detailReadmeItems(
+          state = state,
+          readme = detail.readme,
+          sections = translationSections,
+          onRetryReadme = onRetryReadme,
+          onShowTranslation = onShowTranslation,
+          onTranslationBlockVisible = onTranslationBlockVisible,
+          onRetryTranslationBlock = onRetryTranslationBlock,
+          baseUrl = readmeBaseUrl,
+        )
       }
       DetailBottomBar(
         state = state,
@@ -257,15 +268,12 @@ fun DetailScreen(
     )
   }
 
-  // 只在真实生成译文（非缓存）成功后由 ViewModel 设置非空；放在顶层最后，显示在其他弹窗之上。
-  val usageNotice = state.aiUsageNotice
-  if (usageNotice != null) {
-    AiUsageDialog(
-      title = stringResource(R.string.detail_usage_title),
-      notice = usageNotice,
-      onDismiss = onDismissAiUsage,
-    )
-  }
+  // 真实生成某段译文（非缓存）成功后，用自动消失的 Toast 仅提示本次用量；无需点击确认。
+  AiUsageToastEffect(
+    notice = state.aiUsageNotice,
+    prefix = stringResource(R.string.ai_usage_prefix_translation),
+    onShown = onDismissAiUsage,
+  )
 }
 
 /** 封面 / README 图片轮播：README 提取到 https 图片则分页展示，否则回退 CoverArt(repo.coverUrl)。 */
@@ -485,192 +493,276 @@ private fun DetailInfo(
   }
 }
 
-@Composable
-private fun DetailReadmeSection(
+/**
+ * 详情页 README 区域的 LazyColumn 项：标题/页签、状态、原文或按章节分块的译文。
+ *
+ * 原文模式仍用一个 MarkdownView 渲染整篇，保持原有排版；译文模式把每个 Markdown 章节/片段
+ * 作为独立 Lazy item，由 [TranslationBlockItem] 在进入组合（可见/预取范围）时触发翻译。
+ */
+private fun LazyListScope.detailReadmeItems(
   state: DetailUiState,
   readme: Readme?,
+  sections: List<MarkdownTranslationSection>,
   onRetryReadme: () -> Unit,
   onShowTranslation: (Boolean) -> Unit,
-  onRetryTranslation: () -> Unit,
-  baseUrl: String? = null,
-  modifier: Modifier = Modifier,
+  onTranslationBlockVisible: (String, String) -> Unit,
+  onRetryTranslationBlock: (String, String) -> Unit,
+  baseUrl: String?,
 ) {
-  Column(modifier = modifier.fillMaxWidth()) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-        text = stringResource(R.string.detail_readme_title),
-        color = GitNoteInk,
-        fontSize = 17.sp,
-        lineHeight = 23.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.weight(1f),
-      )
-      if (readme != null) {
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          PillTab(
-            text = stringResource(R.string.detail_readme_original),
-            selected = !state.showTranslation,
-            onClick = { onShowTranslation(false) },
-          )
-          PillTab(
-            text = stringResource(R.string.detail_readme_translation),
-            selected = state.showTranslation,
-            onClick = { onShowTranslation(true) },
+  item(key = "detail-readme-header") {
+    DetailReadmeHeader(
+      state = state,
+      hasReadme = readme != null,
+      onShowTranslation = onShowTranslation,
+    )
+  }
+  if (readme == null) {
+    item(key = "detail-readme-empty") {
+      DetailReadmeEmptyState(state = state, onRetryReadme = onRetryReadme)
+    }
+    return
+  }
+  if (state.showTranslation) {
+    item(key = "detail-readme-translation-hint") {
+      Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+        if (state.readmeRefreshFailed) {
+          StaleBanner(text = stringResource(R.string.detail_readme_stale))
+          Spacer(Modifier.height(8.dp))
+        }
+        if (state.readmeRefreshing) {
+          Text(
+            text = stringResource(R.string.detail_readme_refreshing),
+            color = GitNoteMuted,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            modifier = Modifier.padding(bottom = 4.dp),
           )
         }
+        Text(
+          text = stringResource(R.string.detail_translation_lazy_hint),
+          color = GitNoteMuted,
+          fontSize = 12.sp,
+          lineHeight = 18.sp,
+        )
       }
     }
-    Spacer(Modifier.height(8.dp))
-    if (readme == null) {
-      Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
-        when {
-          state.readmeRefreshing || !state.readmeChecked ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                color = GitNoteRed,
-                strokeWidth = 2.dp,
-              )
-              Spacer(Modifier.width(8.dp))
-              Text(
-                text = stringResource(R.string.detail_readme_loading),
-                color = GitNoteMuted,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-              )
-            }
-          state.readmeRefreshFailed ->
-            Column {
-              Text(
-                text = stringResource(R.string.detail_readme_failed),
-                color = GitNoteInk,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-              )
-              Spacer(Modifier.height(4.dp))
-              Text(
-                text = detailErrorMessage(state.readmeError),
-                color = GitNoteMuted,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-              )
-              Spacer(Modifier.height(4.dp))
-              IconTextButton(
-                text = stringResource(R.string.gn_action_retry),
-                icon = GitNoteIcons.Refresh,
-                onClick = onRetryReadme,
-              )
-            }
-          else ->
-            Text(
-              text = stringResource(R.string.detail_readme_empty),
-              color = GitNoteMuted,
-              fontSize = 13.sp,
-              lineHeight = 19.sp,
-              modifier = Modifier.padding(vertical = 6.dp),
-            )
+    items(
+      items = sections,
+      key = { "detail-translation-${it.index}-${it.contentHash}" },
+    ) { section ->
+      TranslationBlockItem(
+        section = section,
+        blockState = state.blockTranslations[section.contentHash],
+        baseUrl = baseUrl,
+        onVisible = { onTranslationBlockVisible(section.contentHash, section.markdown) },
+        onRetry = { onRetryTranslationBlock(section.contentHash, section.markdown) },
+      )
+    }
+  } else {
+    item(key = "detail-readme-original") {
+      DetailReadmeOriginal(state = state, readme = readme, baseUrl = baseUrl)
+    }
+  }
+  if (readme.isTruncated) {
+    item(key = "detail-readme-truncated") {
+      Text(
+        text = stringResource(R.string.detail_readme_truncated),
+        color = GitNoteMuted,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun DetailReadmeHeader(
+  state: DetailUiState,
+  hasReadme: Boolean,
+  onShowTranslation: (Boolean) -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = stringResource(R.string.detail_readme_title),
+      color = GitNoteInk,
+      fontSize = 17.sp,
+      lineHeight = 23.sp,
+      fontWeight = FontWeight.Bold,
+      modifier = Modifier.weight(1f),
+    )
+    if (hasReadme) {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        PillTab(
+          text = stringResource(R.string.detail_readme_original),
+          selected = !state.showTranslation,
+          onClick = { onShowTranslation(false) },
+        )
+        PillTab(
+          text = stringResource(R.string.detail_readme_translation),
+          selected = state.showTranslation,
+          onClick = { onShowTranslation(true) },
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun DetailReadmeEmptyState(
+  state: DetailUiState,
+  onRetryReadme: () -> Unit,
+) {
+  Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
+    when {
+      state.readmeRefreshing || !state.readmeChecked ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(16.dp),
+            color = GitNoteRed,
+            strokeWidth = 2.dp,
+          )
+          Spacer(Modifier.width(8.dp))
+          Text(
+            text = stringResource(R.string.detail_readme_loading),
+            color = GitNoteMuted,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+          )
         }
-      }
-    } else {
-      if (state.readmeRefreshFailed) {
-        StaleBanner(text = stringResource(R.string.detail_readme_stale))
-        Spacer(Modifier.height(8.dp))
-      }
-      if (state.readmeRefreshing) {
+      state.readmeRefreshFailed ->
+        Column {
+          Text(
+            text = stringResource(R.string.detail_readme_failed),
+            color = GitNoteInk,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Spacer(Modifier.height(4.dp))
+          Text(
+            text = detailErrorMessage(state.readmeError),
+            color = GitNoteMuted,
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+          )
+          Spacer(Modifier.height(4.dp))
+          IconTextButton(
+            text = stringResource(R.string.gn_action_retry),
+            icon = GitNoteIcons.Refresh,
+            onClick = onRetryReadme,
+          )
+        }
+      else ->
         Text(
-          text = stringResource(R.string.detail_readme_refreshing),
+          text = stringResource(R.string.detail_readme_empty),
+          color = GitNoteMuted,
+          fontSize = 13.sp,
+          lineHeight = 19.sp,
+          modifier = Modifier.padding(vertical = 6.dp),
+        )
+    }
+  }
+}
+
+@Composable
+private fun DetailReadmeOriginal(
+  state: DetailUiState,
+  readme: Readme,
+  baseUrl: String?,
+) {
+  Column(modifier = Modifier.fillMaxWidth()) {
+    if (state.readmeRefreshFailed) {
+      StaleBanner(text = stringResource(R.string.detail_readme_stale))
+      Spacer(Modifier.height(8.dp))
+    }
+    if (state.readmeRefreshing) {
+      Text(
+        text = stringResource(R.string.detail_readme_refreshing),
+        color = GitNoteMuted,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+      )
+    }
+    MarkdownView(
+      markdown = readme.markdown,
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+      baseUrl = baseUrl,
+    )
+  }
+}
+
+/**
+ * 单个翻译分块：未译/翻译中/失败时继续显示原文（不阻塞阅读），成功后替换为译文。
+ * LazyColumn 只在分块进入可见/预取范围时组合它，由 [LaunchedEffect] 触发懒翻译。
+ */
+@Composable
+private fun TranslationBlockItem(
+  section: MarkdownTranslationSection,
+  blockState: TranslationBlockState?,
+  baseUrl: String?,
+  onVisible: () -> Unit,
+  onRetry: () -> Unit,
+) {
+  val status = blockState?.status ?: BlockTranslationStatus.IDLE
+  LaunchedEffect(section.contentHash, status) {
+    if (section.translatable && (blockState == null || status == BlockTranslationStatus.IDLE)) {
+      onVisible()
+    }
+  }
+  Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+    val translated = if (status == BlockTranslationStatus.SUCCESS) blockState?.text?.takeIf { it.isNotBlank() } else null
+    MarkdownView(
+      markdown = translated ?: section.markdown,
+      modifier = Modifier.fillMaxWidth(),
+      baseUrl = baseUrl,
+    )
+    if (section.translatable && status == BlockTranslationStatus.LOADING) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        CircularProgressIndicator(
+          modifier = Modifier.size(14.dp),
+          color = GitNoteRed,
+          strokeWidth = 2.dp,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+          text = stringResource(R.string.detail_translation_block_loading),
           color = GitNoteMuted,
           fontSize = 12.sp,
           lineHeight = 17.sp,
-          modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
         )
       }
-      if (state.showTranslation) {
-        when (state.translation.status) {
-          TranslationStatus.LOADING ->
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                color = GitNoteRed,
-                strokeWidth = 2.dp,
-              )
-              Spacer(Modifier.width(8.dp))
-              Text(
-                text = stringResource(R.string.detail_translation_loading),
-                color = GitNoteMuted,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-              )
-            }
-          TranslationStatus.SUCCESS ->
-            MarkdownView(
-              markdown = state.translation.text,
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-              baseUrl = baseUrl,
-            )
-          TranslationStatus.ERROR ->
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
-              Text(
-                text = stringResource(R.string.detail_translation_failed),
-                color = GitNoteInk,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-              )
-              Spacer(Modifier.height(4.dp))
-              Text(
-                text = detailErrorMessage(state.translation.error),
-                color = GitNoteMuted,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-              )
-              Spacer(Modifier.height(4.dp))
-              IconTextButton(
-                text = stringResource(R.string.detail_translation_retry),
-                icon = GitNoteIcons.Refresh,
-                onClick = onRetryTranslation,
-              )
-            }
-          TranslationStatus.IDLE ->
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
-              Text(
-                text = stringResource(R.string.detail_translation_prompt),
-                color = GitNoteMuted,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-              )
-              Spacer(Modifier.height(4.dp))
-              IconTextButton(
-                text = stringResource(R.string.detail_translation_request),
-                icon = GitNoteIcons.Ai,
-                onClick = onRetryTranslation,
-              )
-            }
-        }
-      } else {
-        MarkdownView(
-          markdown = readme.markdown,
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-          baseUrl = baseUrl,
-        )
-      }
-      if (readme.isTruncated) {
+    }
+    if (section.translatable && status == BlockTranslationStatus.ERROR) {
+      Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp)) {
         Text(
-          text = stringResource(R.string.detail_readme_truncated),
+          text = stringResource(R.string.detail_translation_block_failed),
+          color = GitNoteInk,
+          fontSize = 13.sp,
+          lineHeight = 19.sp,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+          text = detailErrorMessage(blockState?.error),
           color = GitNoteMuted,
           fontSize = 12.sp,
-          lineHeight = 17.sp,
-          modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+          lineHeight = 18.sp,
+        )
+        IconTextButton(
+          text = stringResource(R.string.detail_translation_block_retry),
+          icon = GitNoteIcons.Refresh,
+          onClick = onRetry,
         )
       }
     }

@@ -38,7 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
-import com.gitnote.app.core.designsystem.components.AiUsageDialog
+import com.gitnote.app.core.designsystem.components.AiUsageToastEffect
 import com.gitnote.app.core.designsystem.components.EmptyState
 import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
@@ -110,16 +110,13 @@ fun AiQuickSheet(
     )
   }
 
-  // 用量弹窗放在 ModalBottomSheet 之后：只在真实生成（非缓存）成功时由 reducer 置为非空，
-  // 显示在 Sheet 之上；关闭只清空通知，不关闭 Sheet，也不丢弃已生成的结果。
-  val usageNotice = state.usageNotice
-  if (usageNotice != null) {
-    AiUsageDialog(
-      title = stringResource(R.string.ai_quick_usage_title),
-      notice = usageNotice,
-      onDismiss = viewModel::dismissUsageNotice,
-    )
-  }
+  // 只在真实生成（非缓存）成功时由 reducer 置为非空；用自动消失的小提示展示用量，
+  // 不打断结果阅读，也不需要用户点确认。展示后清空一次性通知，不关闭 Sheet/不丢结果。
+  AiUsageToastEffect(
+    notice = state.usageNotice,
+    prefix = stringResource(R.string.ai_usage_prefix_summary),
+    onShown = viewModel::dismissUsageNotice,
+  )
 }
 
 @Composable

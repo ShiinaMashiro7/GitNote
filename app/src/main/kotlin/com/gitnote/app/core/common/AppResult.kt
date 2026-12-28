@@ -15,6 +15,11 @@ sealed class AppError(message: String, cause: Throwable? = null) : Exception(mes
   data class Validation(val reason: String) : AppError(reason)
   data class Unknown(val errorCause: Throwable) :
     AppError(errorCause.message ?: "发生未知错误", errorCause)
+
+  companion object {
+    /** 仓库确实没有 README 时的 Validation reason；UI 会映射成专门文案。 */
+    const val README_MISSING: String = "README_MISSING"
+  }
 }
 
 sealed interface AppResult<out T> {

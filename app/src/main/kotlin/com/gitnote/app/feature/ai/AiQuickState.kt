@@ -48,7 +48,7 @@ data class AiQuickUiState(
   /** 每次发起或取消请求都会递增，用于丢弃过期协程的结果。 */
   val requestId: Long = 0L,
   /**
-   * 本次真实生成（非缓存）返回的用量提示；null 表示不展示弹窗。
+   * 本次真实生成（非缓存）返回的用量提示；null 表示不展示 Toast。
    * 用户关闭后通过 [AiQuickAction.UsageNoticeDismissed] 置空，不影响结果状态机。
    */
   val usageNotice: AiUsageNotice? = null,
@@ -76,7 +76,7 @@ sealed interface AiQuickAction {
   /** 用户取消或离开/关闭 Sheet；只对进行中的生成生效，并使在途结果失效。 */
   data object CancelRequested : AiQuickAction
 
-  /** 用户关闭“速览已生成”的用量提示框；只清空 [AiQuickUiState.usageNotice]。 */
+  /** Toast 展示后清空一次性用量通知；只清空 [AiQuickUiState.usageNotice]。 */
   data object UsageNoticeDismissed : AiQuickAction
 }
 
