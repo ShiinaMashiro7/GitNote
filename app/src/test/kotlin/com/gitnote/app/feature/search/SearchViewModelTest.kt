@@ -14,9 +14,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
@@ -329,6 +331,42 @@ class SearchViewModelTest {
     val callsBefore = repo.refreshCalls.size
     viewModel.loadMore()
     assertEquals(callsBefore, repo.refreshCalls.size)
+  }
+
+  @Test
+  fun loadMore_neverEmitsEmptyCardsWhileResubscribingPages() = runTest {
+    val repo = TestRepository()
+    var stagedPageTwo: List<RepoCard>? = null
+    repo.refreshHandler = { _, _, page, _ ->
+      if (page == 1) {
+        AppResult.Success(PageResult(page = 1, hasMore = true))
+      } else {
+        val cards = (25L..48L).map { repoCard(it) }
+        stagedPageTwo = cards
+        repo.pageFlow("kotlin", 2).value = cards
+        AppResult.Success(PageResult(page = 2, hasMore = true))
+      }
+    }
+    val viewModel = SearchViewModel(repo, origin = "discover")
+    viewModel.onQueryChange("kotlin")
+    viewModel.submit()
+    repo.pageFlow("kotlin", 1).value = (1L..24L).map { repoCard(it) }
+
+    val observedSizes = mutableListOf<Int>()
+    val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      viewModel.state.collect { observedSizes += it.repoCards.size }
+    }
+    observedSizes.clear()
+    assertNull(stagedPageTwo)
+
+    viewModel.loadMore()
+    runCurrent()
+
+    assertEquals(24, stagedPageTwo?.size)
+    // 旧实现用 onStart 在重新订阅时先发空列表，会让结果瞬间归零、列表重建并跳回顶部。
+    assertFalse(observedSizes.contains(0))
+    assertEquals(48, viewModel.state.value.repoCards.size)
+    collector.cancel()
   }
 
   @Test

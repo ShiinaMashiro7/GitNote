@@ -6,8 +6,6 @@ import com.gitnote.app.core.model.Account
 import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.CacheStats
 import com.gitnote.app.core.model.HistoryItem
-import com.gitnote.app.core.model.ReadmePreloadProgress
-import com.gitnote.app.core.model.ReadmePreloadSummary
 import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.Repository
 import com.gitnote.app.domain.repository.DemoDataActions
@@ -393,66 +391,6 @@ class ProfileViewModelTest {
   }
 
   @Test
-  fun `preload streams progress then stores summary and reloads stats`() = profileTest {
-    val summary =
-      ReadmePreloadSummary(
-        selected = 2,
-        processed = 2,
-        readmesLoaded = 1,
-        readmesMissing = 1,
-        imagesPrefetched = 3,
-      )
-    val repo =
-      ProfileFakeRepository().apply {
-        preloadProgress =
-          listOf(
-            ReadmePreloadProgress(0, 2, "owner/a"),
-            ReadmePreloadProgress(1, 2, null),
-          )
-        preloadResult = AppResult.Success(summary)
-      }
-    val vm = ProfileViewModel(repo, demoData = null)
-    runCurrent()
-
-    vm.preloadReadmes()
-    runCurrent()
-
-    val state = vm.uiState.value
-    assertEquals(1, repo.preloadCalls)
-    assertEquals(summary, state.preloadSummary)
-    assertNull(state.preloadProgress)
-    assertNull(state.preloadError)
-    assertNull(state.busy)
-    assertEquals(2, repo.statsCalls)
-  }
-
-  @Test
-  fun `preload is exclusive while in flight and exposes repository failure`() = profileTest {
-    val gate = CompletableDeferred<AppResult<ReadmePreloadSummary>>()
-    val repo = ProfileFakeRepository().apply { preloadGate = gate }
-    val vm = ProfileViewModel(repo, demoData = null)
-    runCurrent()
-
-    vm.preloadReadmes()
-    runCurrent()
-    assertEquals(ProfileBusy.PRELOAD, vm.uiState.value.busy)
-    vm.preloadReadmes()
-    vm.refreshStats()
-    vm.requestClearCache()
-    runCurrent()
-    assertEquals(1, repo.preloadCalls)
-    assertEquals(ProfileBusy.PRELOAD, vm.uiState.value.busy)
-    assertNull(vm.uiState.value.pendingConfirmation)
-
-    gate.complete(AppResult.Failure(AppError.Offline))
-    runCurrent()
-    assertNull(vm.uiState.value.busy)
-    assertNull(vm.uiState.value.preloadProgress)
-    assertEquals(AppError.Offline, vm.uiState.value.preloadError)
-    assertNull(vm.uiState.value.preloadSummary)
-  }
-
-  @Test
   fun `stats failure exposes inline error and refresh recovers`() = profileTest {
     val repo =
       ProfileFakeRepository().apply { statsResult = AppResult.Failure(AppError.Offline) }
@@ -498,11 +436,6 @@ private class ProfileFakeRepository : FakeGitNoteRepository() {
   val debugLoggingCalls = mutableListOf<Boolean>()
   var setDebugLoggingError: AppError? = null
 
-  var preloadCalls = 0
-  var preloadProgress: List<ReadmePreloadProgress> = emptyList()
-  var preloadResult: AppResult<ReadmePreloadSummary> = AppResult.Success(ReadmePreloadSummary())
-  var preloadGate: CompletableDeferred<AppResult<ReadmePreloadSummary>>? = null
-
   override fun observeAccount(): Flow<Account?> = account
 
   override fun observeSavedRepos(): Flow<List<RepoCard>> = saved
@@ -529,15 +462,6 @@ private class ProfileFakeRepository : FakeGitNoteRepository() {
   override suspend fun clearPersonalData(): AppResult<Unit> {
     clearPersonalCalls++
     return clearPersonalResult
-  }
-
-  override suspend fun preloadReadmesAndImages(
-    onProgress: (ReadmePreloadProgress) -> Unit,
-  ): AppResult<ReadmePreloadSummary> {
-    preloadCalls++
-    preloadProgress.forEach(onProgress)
-    val gate = preloadGate
-    return if (gate != null) gate.await() else preloadResult
   }
 
   override suspend fun setRecordHistory(enabled: Boolean) {

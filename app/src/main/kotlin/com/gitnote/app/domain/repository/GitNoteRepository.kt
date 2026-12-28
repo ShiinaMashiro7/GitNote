@@ -1,6 +1,7 @@
 package com.gitnote.app.domain.repository
 
 import com.gitnote.app.core.common.AppResult
+import com.gitnote.app.core.common.HotPeriod
 import com.gitnote.app.core.model.Account
 import com.gitnote.app.core.model.AiResult
 import com.gitnote.app.core.model.AiTask
@@ -13,8 +14,6 @@ import com.gitnote.app.core.model.DevicePollResult
 import com.gitnote.app.core.model.HistoryItem
 import com.gitnote.app.core.model.PageResult
 import com.gitnote.app.core.model.Readme
-import com.gitnote.app.core.model.ReadmePreloadProgress
-import com.gitnote.app.core.model.ReadmePreloadSummary
 import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
@@ -38,6 +37,18 @@ interface GitNoteRepository {
     page: Int,
     force: Boolean = false,
   ): AppResult<PageResult>
+
+  /** 观察 GitHub Trending 榜单（每日/每周/每月）；ALL 没有对应榜单，返回空流。 */
+  fun observeTrending(period: HotPeriod): Flow<List<RepoCard>>
+
+  /**
+   * 抓取 GitHub Trending 页面并写入本地缓存；没有分页，[PageResult.hasMore] 恒为 false。
+   *
+   * ALL 返回 Validation（不请求网络）；force=false 时遵循 15 分钟搜索页缓存 TTL。
+   * 解析失败、网络/限流等错误返回 Failure，不清空旧缓存。新出现的仓库只写入页面可见的摘要字段，
+   * `fetchedAt=0`，打开详情时会再补拉完整仓库元数据；已有仓库保留默认分支、封面、ETag 等字段。
+   */
+  suspend fun refreshTrending(period: HotPeriod, force: Boolean = false): AppResult<PageResult>
 
   suspend fun searchUsers(query: String): AppResult<List<Author>>
 
@@ -63,18 +74,6 @@ interface GitNoteRepository {
 
   /** 成功展示详情后调用：按设置记录历史，并把已检查更新标记为已读。 */
   suspend fun onDetailOpened(repoId: Long)
-
-  /**
-   * 手动批量预加载 README 并预取正文图片（供设置页按钮调用，不在列表刷新时自动触发）。
-   *
-   * 只选择已缓存、未隐藏且 README 缺失/过期（超过 24 小时或仓库有新推送）的仓库，按
-   * 本地收藏、最近看过、Star 数排序，每次最多 8 个。成功后封面沿用 "refreshReadme" 逻辑更新，
-   * 正文中的非徽章图片交给 Coil 预取。无 README 记为缺失；网络/配额等错误写入 [ReadmePreloadSummary]，
-   * 遇到限流/离线/超时/HTTP 403/429 时提前结束本批。不会自动重试或调用 AI。
-   */
-  suspend fun preloadReadmesAndImages(
-    onProgress: (ReadmePreloadProgress) -> Unit = {},
-  ): AppResult<ReadmePreloadSummary>
 
   // ---- 本地收藏 / 隐藏 / 历史 ----
   fun observeSavedRepos(): Flow<List<RepoCard>>

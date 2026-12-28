@@ -120,7 +120,6 @@ fun ProfileRoute(
     onRequestClearPersonalData = viewModel::requestClearPersonalData,
     onRequestClearDemoData = viewModel::requestClearDemoData,
     onLoadDemoData = viewModel::loadDemoData,
-    onPreloadReadmes = viewModel::preloadReadmes,
     onCancelConfirmation = viewModel::cancelConfirmation,
     onConfirmConfirmation = viewModel::confirmConfirmation,
     onDismissNotice = viewModel::dismissNotice,
@@ -149,7 +148,6 @@ internal fun ProfileScreen(
   onRequestClearPersonalData: () -> Unit,
   onRequestClearDemoData: () -> Unit,
   onLoadDemoData: () -> Unit,
-  onPreloadReadmes: () -> Unit,
   onCancelConfirmation: () -> Unit,
   onConfirmConfirmation: () -> Unit,
   onDismissNotice: () -> Unit,
@@ -339,107 +337,6 @@ internal fun ProfileScreen(
             }
             Spacer(Modifier.width(8.dp))
             ProfileSwitch(checked = state.settings.debugLoggingEnabled, enabled = debugToggleEnabled)
-          }
-        }
-      }
-
-      SectionGap()
-      ProfileSection(title = stringResource(R.string.profile_section_preload)) {
-        Text(
-          text = stringResource(R.string.profile_preload_note),
-          color = GitNoteMuted,
-          fontSize = 12.5.sp,
-          lineHeight = 19.sp,
-          modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
-        )
-        PrimaryButton(
-          text =
-            stringResource(
-              if (state.busy == ProfileBusy.PRELOAD) {
-                R.string.profile_preload_button_running
-              } else {
-                R.string.profile_preload_action
-              },
-            ),
-          onClick = onPreloadReadmes,
-          modifier = Modifier.fillMaxWidth(),
-          enabled = !anyBusy,
-          loading = state.busy == ProfileBusy.PRELOAD,
-        )
-        if (state.busy == ProfileBusy.PRELOAD) {
-          val progress = state.preloadProgress
-          Spacer(Modifier.height(8.dp))
-          Text(
-            text =
-              if (progress == null) {
-                stringResource(R.string.profile_preload_preparing)
-              } else if (progress.currentRepo != null) {
-                stringResource(
-                  R.string.profile_preload_progress,
-                  progress.processed + 1,
-                  progress.total,
-                  progress.currentRepo,
-                )
-              } else {
-                stringResource(
-                  R.string.profile_preload_progress_plain,
-                  progress.processed,
-                  progress.total,
-                )
-              },
-            color = GitNoteMuted,
-            fontSize = 12.5.sp,
-            lineHeight = 18.sp,
-          )
-        }
-        state.preloadError?.let { error ->
-          Spacer(Modifier.height(8.dp))
-          Text(
-            text = stringResource(R.string.profile_preload_error, error.userMessage()),
-            color = GitNoteDanger,
-            fontSize = 12.5.sp,
-            lineHeight = 18.sp,
-          )
-        }
-        state.preloadSummary?.let { summary ->
-          Spacer(Modifier.height(8.dp))
-          Text(
-            text =
-              if (summary.selected == 0) {
-                stringResource(R.string.profile_preload_none)
-              } else {
-                stringResource(
-                  R.string.profile_preload_summary,
-                  summary.processed,
-                  summary.selected,
-                  summary.readmesLoaded,
-                  summary.readmesMissing,
-                  summary.readmesFailed,
-                  summary.imagesPrefetched,
-                  summary.imagesFailed,
-                )
-              },
-            color = if (summary.hasErrors) GitNoteDanger else GitNoteMuted,
-            fontSize = 12.5.sp,
-            lineHeight = 18.sp,
-          )
-          if (summary.stoppedEarly) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-              text = stringResource(R.string.profile_preload_stopped),
-              color = GitNoteDanger,
-              fontSize = 12.5.sp,
-              lineHeight = 18.sp,
-            )
-          }
-          summary.firstError?.let { firstError ->
-            Spacer(Modifier.height(4.dp))
-            Text(
-              text = stringResource(R.string.profile_preload_first_error, firstError),
-              color = GitNoteDanger,
-              fontSize = 12.sp,
-              lineHeight = 17.sp,
-            )
           }
         }
       }

@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -64,9 +63,8 @@ class DiscoverViewModel(
     val sort = FeedQueries.discoverSort(category)
     val pageFlows =
       (1..pages).map { page ->
-        repository
-          .observeFeed(query, sort, page)
-          .onStart { emit(emptyList()) }
+        // 不用 onStart 占位空列表：加载下一页订阅新页时保留已有卡片，避免列表重建导致滚动回顶。
+        repository.observeFeed(query, sort, page)
       }
     return combine(pageFlows) { perPage -> perPage.flatMap { it }.distinctBy { it.repo.id } }
   }

@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -80,9 +79,8 @@ class SearchViewModel(
     val sort = SearchSort.BEST_MATCH
     val pageFlows =
       (1..key.pages).map { page ->
-        repository
-          .observeFeed(query, sort, page)
-          .onStart { emit(emptyList()) }
+        // 不用 onStart 占位空列表：加载下一页订阅新页时保留已有卡片，避免列表重建导致滚动回顶。
+        repository.observeFeed(query, sort, page)
       }
     return combine(pageFlows) { perPage -> perPage.flatMap { it }.distinctBy { it.repo.id } }
   }

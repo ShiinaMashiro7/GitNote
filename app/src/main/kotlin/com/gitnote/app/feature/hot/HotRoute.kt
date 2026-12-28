@@ -27,6 +27,7 @@ fun HotRoute(
   HotScreen(
     state = state,
     onPeriodClick = viewModel::selectPeriod,
+    onSourceClick = viewModel::selectSource,
     onSearchClick = onSearchClick,
     onRefresh = viewModel::onPullRefresh,
     onRetry = viewModel::retry,

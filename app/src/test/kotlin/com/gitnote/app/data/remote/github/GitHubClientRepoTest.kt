@@ -558,52 +558,6 @@ class GitHubClientRepoTest {
     assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
   }
 
-  @Test
-  fun getReadme_updatesCoreRateLimitRemainingFromEachResponseHeader(): Unit = runBlocking {
-    assertNull(client.coreRateLimitRemaining)
-
-    server.enqueue(
-      jsonResponse(
-        contentsJson(files = listOf("README.zh-CN.md")),
-        headers = mapOf("X-RateLimit-Remaining" to "57"),
-      ),
-    )
-    server.enqueue(
-      jsonResponse(
-        readmeContentJson("# 中文", path = "README.zh-CN.md"),
-        headers = mapOf("X-RateLimit-Remaining" to "42"),
-      ),
-    )
-    client.getReadme("octocat", "hello-world", "main").expectSuccess()
-    assertEquals(42, client.coreRateLimitRemaining)
-    takeRequest()
-    takeRequest()
-
-    // 非 2xx（404）响应头也更新；最终值为回退响应里的 3。
-    server.enqueue(
-      jsonResponse("""{"message":"Not Found"}""", code = 404, headers = mapOf("X-RateLimit-Remaining" to "9")),
-    )
-    server.enqueue(
-      jsonResponse("""{"message":"Not Found"}""", code = 404, headers = mapOf("X-RateLimit-Remaining" to "3")),
-    )
-    assertNull(client.getReadme("octocat", "no-readme", "main").expectSuccess())
-    assertEquals(3, client.coreRateLimitRemaining)
-    takeRequest()
-    takeRequest()
-
-    // 限流错误响应中的 0 也会被记录。
-    server.enqueue(
-      jsonResponse(
-        """{"message":"API rate limit exceeded"}""",
-        code = 403,
-        headers = mapOf("X-RateLimit-Remaining" to "0"),
-      ),
-    )
-    assertTrue(client.getReadme("octocat", "hello-world", "main").expectFailure() is AppError.RateLimited)
-    assertEquals(0, client.coreRateLimitRemaining)
-    takeRequest()
-  }
-
   // ---------------------------------------------------------------------------
   // Latest commit
   // ---------------------------------------------------------------------------

@@ -2,6 +2,7 @@ package com.gitnote.app.data.remote.github
 
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.AppResult
+import com.gitnote.app.core.common.HotPeriod
 import com.gitnote.app.core.common.ReadmePreference
 import com.gitnote.app.core.common.TimeProvider
 import com.gitnote.app.core.model.Account
@@ -45,17 +46,11 @@ class GitHubClient(
   private val tokenProvider: TokenProvider? = null,
   private val timeProvider: TimeProvider = TimeProvider.System,
   private val json: Json = defaultJson(),
+  /** GitHub 网页（Trending 等）的根地址；仅抓取 HTML 时使用，不带 API Accept/Authorization。 */
+  webBaseUrl: String = DEFAULT_WEB_BASE_URL,
 ) {
   private val apiBaseUrl: String = baseUrl.trim().trimEnd('/')
-
-  /**
-   * 最近一次 [getReadme] HTTP 响应（根目录 contents、选中文件 contents 或回退的 /readme，
-   * 包含成功与非 2xx 响应）里的 `X-RateLimit-Remaining`；响应没有该头或无法解析时为 null。
-   * 只读观察值，供上层 README 预加载在发起下一次请求前判断剩余配额；其它接口不更新它。
-   */
-  @Volatile
-  var coreRateLimitRemaining: Int? = null
-    private set
+  private val webBaseRoot: String = webBaseUrl.trim().trimEnd('/')
 
   // ---------------------------------------------------------------------------
   // 发现 / 搜索 / 作者
@@ -109,6 +104,49 @@ class GitHubClient(
       perPage = perPage,
       response = response,
     )
+  }
+
+  /**
+   * 获取 GitHub Trending 仓库榜单：GET {webBaseUrl}/trending?since=daily|weekly|monthly。
+   *
+   * 这是网页 HTML 抓取（GitHub 没有官方 Trending API），只请求每日/每周/每月；
+   * [HotPeriod.ALL] 没有对应榜单，直接返回 Validation。响应不是 2xx、解析不到任何仓库时返回 Failure，
+   * 上层据此保留旧缓存。请求故意不携带 API Accept / Authorization，避免把网页请求伪装成 REST。
+   */
+  suspend fun getTrending(period: HotPeriod): AppResult<List<TrendingRepo>> {
+    val since =
+      when (period) {
+        HotPeriod.TODAY -> "daily"
+        HotPeriod.WEEK -> "weekly"
+        HotPeriod.MONTH -> "monthly"
+        HotPeriod.ALL -> return AppResult.Failure(AppError.Validation("GitHub Trending 没有“总共”榜"))
+      }
+    val base = webBaseRoot.toHttpUrlOrNull() ?: return AppResult.Failure(AppError.Validation("GitHub 网页地址无效"))
+    val url =
+      base.newBuilder()
+        .query(null)
+        .fragment(null)
+        .addPathSegment("trending")
+        .addQueryParameter("since", since)
+        .build()
+    val request =
+      Request.Builder()
+        .url(url)
+        .header("Accept", "text/html,application/xhtml+xml")
+        .header("User-Agent", USER_AGENT)
+        .get()
+        .build()
+    val response =
+      when (val result = executeGitHubRequest(httpClient, request)) {
+        is AppResult.Failure -> return result
+        is AppResult.Success -> result.value
+      }
+    if (response.code !in 200..299) return AppResult.Failure(errorFor(response, token = null))
+    val repos = GitHubTrendingParser.parse(response.body)
+    if (repos.isEmpty()) {
+      return AppResult.Failure(AppError.Validation("GitHub Trending 页面解析失败（可能页面结构已调整）"))
+    }
+    return AppResult.Success(repos)
   }
 
   /** 搜索用户：GET /search/users?q=...（返回 items 中的 Author 列表）。 */
@@ -282,7 +320,6 @@ class GitHubClient(
    *
    * 404 回退后仍没有 README → Success(null)。其它错误（401/403 限流/5xx/网络/非法 JSON/
    * 编码不支持/解码失败）→ Failure，不静默当成“无 README”。
-   * 每次 contents / readme HTTP 响应（成功或非 2xx）后更新 [coreRateLimitRemaining]。
    */
   suspend fun getReadme(owner: String, repo: String, branch: String): AppResult<GitHubReadme?> {
     validateRepoTarget(owner, repo)?.let { return AppResult.Failure(it) }
@@ -300,7 +337,6 @@ class GitHubClient(
       is AppResult.Success -> result.value
       is AppResult.Failure -> return result
     }
-    recordReadmeRateLimit(contentsResponse)
     // 根目录列表 404（空仓库/分支不存在等）→ 回退旧的 /readme，由它决定是 Success(null) 还是错误。
     if (contentsResponse.code == 404) {
       return fetchReadmeFallback(normalizedOwner, normalizedRepo, ref, token)
@@ -331,7 +367,6 @@ class GitHubClient(
       is AppResult.Success -> result.value
       is AppResult.Failure -> return result
     }
-    recordReadmeRateLimit(fileResponse)
     // 列表与内容请求之间文件被删 → 回退旧 /readme（可能找到 .github 或 docs 下的 README）。
     if (fileResponse.code == 404) {
       return fetchReadmeFallback(normalizedOwner, normalizedRepo, ref, token)
@@ -363,7 +398,6 @@ class GitHubClient(
       is AppResult.Success -> result.value
       is AppResult.Failure -> return result
     }
-    recordReadmeRateLimit(response)
     if (response.code == 404) return AppResult.Success(null)
     if (response.code !in 200..299) return AppResult.Failure(errorFor(response, token))
     val dto = when (
@@ -373,14 +407,6 @@ class GitHubClient(
       is AppResult.Failure -> return parsed
     }
     return decodeReadme(dto, branch = ref)
-  }
-
-  /**
-   * 记录 getReadme 链路上每个 HTTP 响应的 `X-RateLimit-Remaining`（含 404 等非 2xx）。
-   * 以最近一次响应为准：响应缺少该头或值非法时置为 null（未知），不保留过期配额。
-   */
-  private fun recordReadmeRateLimit(response: GitHubHttpResponse) {
-    coreRateLimitRemaining = response.header("X-RateLimit-Remaining")?.toIntOrNull()
   }
 
   /**
@@ -739,6 +765,7 @@ class GitHubClient(
 
   companion object {
     const val DEFAULT_BASE_URL: String = "https://api.github.com"
+    const val DEFAULT_WEB_BASE_URL: String = "https://github.com"
     const val API_VERSION: String = "2022-11-28"
     const val ACCEPT_HEADER: String = "application/vnd.github+json"
     const val USER_AGENT: String = "GitNote-Android"

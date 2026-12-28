@@ -1,13 +1,13 @@
 package com.gitnote.app.data.repository
 
 import android.database.sqlite.SQLiteConstraintException
-import android.util.Log
 import androidx.room.withTransaction
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.common.CacheKeys
 import com.gitnote.app.core.common.DebugLog
 import com.gitnote.app.core.common.FeedQueries
+import com.gitnote.app.core.common.HotPeriod
 import com.gitnote.app.core.common.ReadmeMedia
 import com.gitnote.app.core.common.runCatchingSuspend
 import com.gitnote.app.core.common.TextUtils
@@ -25,8 +25,6 @@ import com.gitnote.app.core.model.DevicePollResult
 import com.gitnote.app.core.model.HistoryItem
 import com.gitnote.app.core.model.PageResult
 import com.gitnote.app.core.model.Readme
-import com.gitnote.app.core.model.ReadmePreloadProgress
-import com.gitnote.app.core.model.ReadmePreloadSummary
 import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
@@ -55,6 +53,7 @@ import com.gitnote.app.data.remote.github.GitHubAuthClient
 import com.gitnote.app.data.remote.github.GitHubClient
 import com.gitnote.app.data.remote.github.GitHubConditional
 import com.gitnote.app.data.remote.github.OAuthPollResult
+import com.gitnote.app.data.remote.github.TrendingRepo
 import com.gitnote.app.data.translation.LocalMarkdownTranslator
 import com.gitnote.app.data.translation.LocalTranslationBackend
 import com.gitnote.app.data.translation.NoopLocalTranslationBackend
@@ -71,6 +70,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -103,8 +103,6 @@ class DefaultGitNoteRepository(
   private val localTranslationBackend: LocalTranslationBackend = NoopLocalTranslationBackend,
   /** 应用级后台协程作用域；用于卡片描述的后台翻译。默认 null 时（单元测试）不自动翻译。 */
   private val backgroundScope: CoroutineScope? = null,
-  /** 单张图片预取：AppContainer 注入 Coil execute；默认 no-op，便于 JVM/设备测试统计。 */
-  private val prefetchImage: suspend (String) -> AppResult<Unit> = { AppResult.Success(Unit) },
 ) : GitNoteRepository {
 
   private val feedLocks = ConcurrentHashMap<String, Mutex>()
@@ -114,7 +112,6 @@ class DefaultGitNoteRepository(
   private val updatesMutex = Mutex()
   private val starRecoveryMutex = Mutex()
   private val accountMutex = Mutex()
-  private val readmePreloadMutex = Mutex()
 
   private val keyConfigured = MutableStateFlow(false)
 
@@ -125,9 +122,6 @@ class DefaultGitNoteRepository(
   private val descriptionInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
   private val descriptionFailedAt = ConcurrentHashMap<String, Long>()
   @Volatile private var descriptionTranslationEpoch: Long = 0L
-
-  /** 本次进程内已经确认没有 README 的仓库；重复点击预加载时跳过，清缓存后重置。 */
-  private val readmePreloadMissingIds: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
   @Volatile private var initialized = false
   @Volatile private var starRecoveryDone = false
@@ -232,6 +226,76 @@ class DefaultGitNoteRepository(
                 hasMore = g.hasMore && page < FeedQueries.maxPages(StorageDefaults.SEARCH_PER_PAGE),
                 totalCount = g.totalCount,
                 incompleteResults = g.incompleteResults,
+              ),
+            )
+          }
+        }
+      }
+    }
+  }
+
+  override fun observeTrending(period: HotPeriod): Flow<List<RepoCard>> {
+    val query = FeedQueries.trendingQueryText(period) ?: return flowOf(emptyList())
+    return observeCards(feedDao.observeFeed(feedKey(query, FeedQueries.hotSort(period), page = 1)))
+  }
+
+  override suspend fun refreshTrending(period: HotPeriod, force: Boolean): AppResult<PageResult> {
+    val query = FeedQueries.trendingQueryText(period)
+      ?: return failure(AppError.Validation("GitHub Trending 没有“总共”榜"))
+    val sort = FeedQueries.hotSort(period)
+    val key = feedKey(query, sort, page = 1)
+    return feedLocks.getOrPut(key) { Mutex() }.withLock {
+      safely {
+        val now = timeProvider.now()
+        val cached = searchDao.getPage(key)
+        if (!force && cached != null && cached.expiresAt > now) {
+          return@safely AppResult.Success(cachedPageResult(cached, key).copy(hasMore = false))
+        }
+        when (val remote = github.getTrending(period)) {
+          is AppResult.Failure -> remote
+          is AppResult.Success -> {
+            val repos = remote.value
+            if (repos.isEmpty()) {
+              return@safely AppResult.Failure(
+                AppError.Validation("GitHub Trending 页面解析失败（可能页面结构已调整）"),
+              )
+            }
+            val entities =
+              withContext(ioDispatcher) {
+                db.withTransaction {
+                  val upserted = upsertTrendingRepos(repos, now)
+                  if (upserted.isEmpty()) {
+                    emptyList()
+                  } else {
+                    val pageEntity =
+                      SearchPageCacheEntity(
+                        cacheKey = key,
+                        queryText = query,
+                        page = 1,
+                        sort = sort.apiValue,
+                        perPage = StorageDefaults.SEARCH_PER_PAGE,
+                        totalCount = upserted.size,
+                        incompleteResults = false,
+                        fetchedAt = now,
+                        expiresAt = now + StorageDefaults.SEARCH_TTL_MS,
+                      )
+                    searchDao.replacePageWithRepoIds(pageEntity, upserted.map { it.repoId })
+                    upserted
+                  }
+                }
+              }
+            if (entities.isNotEmpty()) trimCachesQuietly()
+            if (entities.isEmpty()) {
+              return@safely AppResult.Failure(
+                AppError.Validation("GitHub Trending 页面解析失败（可能页面结构已调整）"),
+              )
+            }
+            AppResult.Success(
+              PageResult(
+                page = 1,
+                hasMore = false,
+                totalCount = entities.size,
+                incompleteResults = false,
               ),
             )
           }
@@ -454,7 +518,6 @@ class DefaultGitNoteRepository(
           val truncation = TextUtils.truncateReadme(readme.markdown)
           if (truncation.text.isEmpty()) {
             withContext(ioDispatcher) { readmeDao.deleteReadme(repoId) }
-            readmePreloadMissingIds += repoId
             return@safely AppResult.Success(null)
           }
           if (truncation.contentBytes > StorageDefaults.README_MAX_BYTES) {
@@ -487,133 +550,11 @@ class DefaultGitNoteRepository(
             }
             trimCachesQuietly()
           }
-          readmePreloadMissingIds -= repoId
           AppResult.Success(entity.toReadme())
         }
       }
     }
   }
-
-  override suspend fun preloadReadmesAndImages(
-    onProgress: (ReadmePreloadProgress) -> Unit,
-  ): AppResult<ReadmePreloadSummary> =
-    readmePreloadMutex.withLock {
-      safely {
-        val now = timeProvider.now()
-        val staleBefore = now - StorageDefaults.README_TTL_MS
-        val candidates =
-          withContext(ioDispatcher) {
-            repoDao.getReadmePreloadCandidates(staleBefore, README_PRELOAD_SCAN_LIMIT)
-          }
-        val selected =
-          candidates
-            .filterNot { it.repoId in readmePreloadMissingIds }
-            .take(README_PRELOAD_BATCH_SIZE)
-        if (selected.isEmpty()) {
-          DebugLog.info("预加载 README", "没有需要预加载的仓库（README 均已缓存且新鲜，或没有缓存仓库）")
-          return@safely AppResult.Success(ReadmePreloadSummary())
-        }
-
-        var processed = 0
-        var readmesLoaded = 0
-        var readmesMissing = 0
-        var readmesFailed = 0
-        var imagesPrefetched = 0
-        var imagesFailed = 0
-        var firstError: String? = null
-        var stoppedEarly = false
-
-        for ((index, repo) in selected.withIndex()) {
-          val label = "${repo.ownerLogin}/${repo.repoName}"
-          onProgress(ReadmePreloadProgress(processed = index, total = selected.size, currentRepo = label))
-          val result = refreshReadme(repo.repoId, force = false)
-          processed = index + 1
-          var stopAfterThis = false
-          when (result) {
-            is AppResult.Failure -> {
-              readmesFailed++
-              if (firstError == null) firstError = result.error.debugSummary()
-              DebugLog.info("预加载 README 失败", "$label：${result.error.debugSummary()}")
-              stopAfterThis = result.error.stopsReadmePreload()
-            }
-            is AppResult.Success -> {
-              val readme = result.value
-              if (readme == null) {
-                readmesMissing++
-                readmePreloadMissingIds += repo.repoId
-                DebugLog.info("预加载 README", "$label：仓库没有 README")
-              } else {
-                readmesLoaded++
-                // 封面已在 refreshReadme 中按第一张非徽章图更新；这里把正文图片逐张交给 Coil 缓存。
-                val imageBase = ReadmeMedia.imageBaseUrl(repo.ownerLogin, repo.repoName, readme.branch)
-                val imageUrls =
-                  ReadmeMedia.extractImages(readme.markdown, imageBase)
-                    .asSequence()
-                    .filter { it.url != null && !it.isBadge }
-                    .mapNotNull { it.url }
-                    .distinct()
-                    .take(README_PRELOAD_IMAGES_PER_REPO)
-                    .toList()
-                var prefetchedHere = 0
-                var failedHere = 0
-                for (url in imageUrls) {
-                  when (val image = prefetchImageSafely(url)) {
-                    is AppResult.Success -> {
-                      prefetchedHere++
-                      imagesPrefetched++
-                    }
-                    is AppResult.Failure -> {
-                      failedHere++
-                      imagesFailed++
-                      if (firstError == null) firstError = image.error.debugSummary()
-                      DebugLog.info(
-                        "预加载图片失败",
-                        "$label：${image.error.debugSummary()}（${url.take(160)}）",
-                      )
-                    }
-                  }
-                }
-                DebugLog.info(
-                  "预加载 README",
-                  "$label：已加载 README；预取图片 ${imageUrls.size} 张（成功 $prefetchedHere，失败 $failedHere）",
-                )
-              }
-            }
-          }
-          onProgress(ReadmePreloadProgress(processed = processed, total = selected.size, currentRepo = null))
-          if (stopAfterThis) {
-            stoppedEarly = true
-            break
-          }
-        }
-
-        val summary =
-          ReadmePreloadSummary(
-            selected = selected.size,
-            processed = processed,
-            readmesLoaded = readmesLoaded,
-            readmesMissing = readmesMissing,
-            readmesFailed = readmesFailed,
-            imagesPrefetched = imagesPrefetched,
-            imagesFailed = imagesFailed,
-            firstError = firstError,
-            stoppedEarly = stoppedEarly,
-          )
-        val logText =
-          "处理 $processed/${selected.size} 个仓库：README 成功 $readmesLoaded、无 README $readmesMissing、失败 $readmesFailed；" +
-            "图片成功 $imagesPrefetched、失败 $imagesFailed" +
-            (firstError?.let { "；首个错误：$it" } ?: "") +
-            if (stoppedEarly) "；因限流/网络/授权错误已提前结束本批" else ""
-        if (summary.hasErrors) {
-          // 用户手动触发的预加载出错时始终留一条 Logcat（不只依赖调试日志开关），并复用 debug 提示。
-          Log.w("GitNotePreload", logText)
-          DebugLog.event("预加载 README 出错", logText)
-        } else {
-          DebugLog.info("预加载 README", logText)
-        }
-        AppResult.Success(summary)
-      }
-    }
 
   override suspend fun onDetailOpened(repoId: Long) {
     if (repoId <= 0L) return
@@ -1864,7 +1805,6 @@ class DefaultGitNoteRepository(
     safely {
       withContext(ioDispatcher) { maintenanceDao.clearCaches() }
       resetDescriptionTranslationState()
-      readmePreloadMissingIds.clear()
       runCatching { onClearImageCache() }
       AppResult.Success(Unit)
     }
@@ -1878,7 +1818,6 @@ class DefaultGitNoteRepository(
       }
       keyConfigured.value = false
       resetDescriptionTranslationState()
-      readmePreloadMissingIds.clear()
       runCatching { onClearImageCache() }
       AppResult.Success(Unit)
     }
@@ -2012,25 +1951,6 @@ class DefaultGitNoteRepository(
     }
   }
 
-  private suspend fun prefetchImageSafely(url: String): AppResult<Unit> =
-    try {
-      prefetchImage(url)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      AppResult.Failure(e.toAppError())
-    }
-
-  private fun AppError.stopsReadmePreload(): Boolean =
-    when (this) {
-      AppError.Offline,
-      AppError.Timeout,
-      AppError.Unauthorized,
-      is AppError.RateLimited -> true
-      is AppError.Http -> code == 403 || code == 429
-      else -> false
-    }
-
   private fun feedKey(query: String, sort: SearchSort, page: Int): String {
     val normalized = CacheKeys.normalizeQuery(query)
     val safePage = page.coerceAtLeast(1)
@@ -2056,6 +1976,67 @@ class DefaultGitNoteRepository(
   }
 
   /** 在调用方事务中写入仓库并把结果行按顺序写到缓存页。 */
+  /**
+   * Trending 页面只含摘要字段：已有仓库只覆盖这些摘要，保留默认分支、封面、ETag、抓取时间等完整元数据；
+   * 新仓库写入占位实体并把 fetchedAt 设为 0，使首次打开详情时 refreshRepo 会补拉 REST 详情。
+   */
+  private suspend fun upsertTrendingRepos(repos: List<TrendingRepo>, now: Long): List<RepoCacheEntity> {
+    val entities = ArrayList<RepoCacheEntity>(repos.size)
+    val seen = HashSet<Long>()
+    for (repo in repos) {
+      if (repo.id <= 0L || repo.fullName.isBlank() || repo.ownerLogin.isBlank() || repo.name.isBlank()) continue
+      if (!seen.add(repo.id)) continue
+      val existing = repoDao.getRepo(repo.id)
+      val fullName = repo.fullName.trim().take(200)
+      val owner = repo.ownerLogin.trim().take(100)
+      val name = repo.name.trim().take(100)
+      val description = repo.description?.trim()?.take(4000)?.takeIf { it.isNotEmpty() }
+      val language = repo.language?.trim()?.take(64)?.takeIf { it.isNotEmpty() }
+      val stars = repo.stars.coerceAtLeast(0L)
+      val forks = repo.forks.coerceAtLeast(0L)
+      val htmlUrl = "https://github.com/$fullName".take(512)
+      val entity =
+        if (existing != null) {
+          existing.copy(
+            fullName = fullName,
+            ownerLogin = owner,
+            repoName = name,
+            description = description,
+            language = language,
+            stargazersCount = stars,
+            forksCount = forks,
+            htmlUrl = htmlUrl,
+          )
+        } else {
+          RepoCacheEntity(
+            repoId = repo.id,
+            fullName = fullName,
+            ownerLogin = owner,
+            repoName = name,
+            description = description,
+            language = language,
+            stargazersCount = stars,
+            forksCount = forks,
+            topicsJson = "[]",
+            defaultBranch = "main",
+            htmlUrl = htmlUrl,
+            licenseSpdx = null,
+            isArchived = false,
+            coverUrl = null,
+            pushedAt = null,
+            createdAt = null,
+            updatedAt = null,
+            // 0 表示只有 Trending 摘要，打开详情时按完整仓库元数据补拉。
+            fetchedAt = 0L,
+            etag = null,
+          )
+        }
+      entities.add(entity)
+    }
+    if (entities.isNotEmpty()) repoDao.upsertRepos(entities)
+    return entities
+  }
+
   private suspend fun upsertRemoteRepos(repos: List<Repository>, now: Long): List<RepoCacheEntity> {
     val entities = ArrayList<RepoCacheEntity>(repos.size)
     val seen = HashSet<Long>()
@@ -2262,11 +2243,5 @@ class DefaultGitNoteRepository(
     private const val DESCRIPTION_MAX_INPUT_CHARS = 2_000
     private const val DESCRIPTION_FAILURE_COOLDOWN_MS = 2 * 60 * 1000L
 
-    /** 每次手动预加载最多处理 8 个仓库，扫描最多 64 个候选以跳过本会话已确认无 README 的仓库。 */
-    private const val README_PRELOAD_BATCH_SIZE = 8
-    private const val README_PRELOAD_SCAN_LIMIT = 256
-
-    /** 每个 README 最多预取 20 张正文图，避免一次性占用过多网络/磁盘。 */
-    private const val README_PRELOAD_IMAGES_PER_REPO = 20
   }
 }

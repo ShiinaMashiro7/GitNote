@@ -1,6 +1,7 @@
 package com.gitnote.app.testing
 
 import com.gitnote.app.core.common.AppResult
+import com.gitnote.app.core.common.HotPeriod
 import com.gitnote.app.core.model.Account
 import com.gitnote.app.core.model.AiResult
 import com.gitnote.app.core.model.AiTask
@@ -13,8 +14,6 @@ import com.gitnote.app.core.model.DevicePollResult
 import com.gitnote.app.core.model.HistoryItem
 import com.gitnote.app.core.model.PageResult
 import com.gitnote.app.core.model.Readme
-import com.gitnote.app.core.model.ReadmePreloadProgress
-import com.gitnote.app.core.model.ReadmePreloadSummary
 import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
@@ -38,6 +37,11 @@ open class FakeGitNoteRepository : GitNoteRepository {
     force: Boolean,
   ): AppResult<PageResult> = notStubbed("refreshFeed")
 
+  override fun observeTrending(period: HotPeriod): Flow<List<RepoCard>> = emptyFlow()
+
+  override suspend fun refreshTrending(period: HotPeriod, force: Boolean): AppResult<PageResult> =
+    notStubbed("refreshTrending")
+
   override suspend fun searchUsers(query: String): AppResult<List<Author>> = notStubbed("searchUsers")
 
   override suspend fun fetchAuthor(login: String): AppResult<Author> = notStubbed("fetchAuthor")
@@ -56,10 +60,6 @@ open class FakeGitNoteRepository : GitNoteRepository {
   override suspend fun refreshRepo(repoId: Long, force: Boolean): AppResult<Repository> = notStubbed("refreshRepo")
 
   override suspend fun refreshReadme(repoId: Long, force: Boolean): AppResult<Readme?> = notStubbed("refreshReadme")
-
-  override suspend fun preloadReadmesAndImages(
-    onProgress: (ReadmePreloadProgress) -> Unit,
-  ): AppResult<ReadmePreloadSummary> = notStubbed("preloadReadmesAndImages")
 
   override suspend fun onDetailOpened(repoId: Long) = notStubbedUnit("onDetailOpened")
 

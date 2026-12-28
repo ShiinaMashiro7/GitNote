@@ -23,7 +23,6 @@
 
     <string name="profile_section_browse">浏览</string>
     <string name="profile_section_preferences">偏好设置</string>
-    <string name="profile_section_preload">内容预加载</string>
     <string name="profile_section_local_data">本地数据</string>
     <string name="profile_section_demo">演示数据</string>
 
@@ -55,17 +54,6 @@
     <string name="profile_stats_error">无法读取缓存统计：%1$s</string>
     <string name="profile_privacy_note">收藏、历史与偏好只保存在这台设备上。连接 GitHub 仅申请 public_repo 权限。</string>
     <string name="profile_demo_help">演示数据使用样例项目，便于在没有网络或尚未连接 GitHub 时查看完整界面。演示数据只保存在本机，可随时清除。</string>
-    <string name="profile_preload_note">为已缓存但 README 缺失或过期的仓库预取 README 正文，并更新封面、把正文中的非徽章图片缓存到本机。每次最多处理 8 个，优先本地收藏、最近看过和高 Star 项目；隐藏项目不会处理。它不会改变列表的按需加载策略，不调用 AI，但会消耗 GitHub 匿名配额。</string>
-    <string name="profile_preload_action">预加载 README 与图片</string>
-    <string name="profile_preload_button_running">正在预加载…</string>
-    <string name="profile_preload_preparing">正在准备预加载…</string>
-    <string name="profile_preload_progress">正在预加载 %1$d/%2$d：%3$s</string>
-    <string name="profile_preload_progress_plain">已处理 %1$d/%2$d…</string>
-    <string name="profile_preload_summary">已处理 %1$d/%2$d 个仓库：README 成功 %3$d、无 README %4$d、失败 %5$d；图片成功 %6$d 张、失败 %7$d 张。</string>
-    <string name="profile_preload_none">暂无可预加载的仓库：README 均已缓存且新鲜，或还没有缓存仓库。</string>
-    <string name="profile_preload_error">预加载失败：%1$s</string>
-    <string name="profile_preload_stopped">已因网络、限流或授权错误提前结束本批，可稍后重试。</string>
-    <string name="profile_preload_first_error">首个错误：%1$s</string>
     <string name="profile_demo_load">载入演示数据</string>
     <string name="profile_demo_clear">清除演示数据</string>
 

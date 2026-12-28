@@ -30,7 +30,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -38,7 +41,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.HotPeriod
+import com.gitnote.app.core.common.HotSource
 import com.gitnote.app.core.common.githubAvatarUrl
 import com.gitnote.app.core.designsystem.components.EmptyState
 import com.gitnote.app.core.designsystem.components.ErrorState
@@ -70,10 +76,12 @@ import com.gitnote.app.core.designsystem.theme.GitNoteInk
 import com.gitnote.app.core.designsystem.theme.GitNoteLine
 import com.gitnote.app.core.designsystem.theme.GitNoteMuted
 import com.gitnote.app.core.designsystem.theme.GitNoteRed
+import com.gitnote.app.core.designsystem.theme.GitNoteSoft
 import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 
 /**
- * 热门页纯 UI：顶部 4 个时间榜 tabs + 搜索图标，内容为行优先双列排名卡。
+ * 热门页纯 UI：顶部左侧为时间范围筛选按钮（今天/七天/三十天/总共），其后为“热门（Trending）”
+ * 与“搜索热榜”两个来源 tab，右侧为搜索图标；内容为行优先双列排名卡。
  * 排名徽标 01/02 叠加在卡片左上角；不展示任何虚假增长数字。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,6 +89,7 @@ import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 internal fun HotScreen(
   state: HotUiState,
   onPeriodClick: (HotPeriod) -> Unit,
+  onSourceClick: (HotSource) -> Unit,
   onSearchClick: () -> Unit,
   onRefresh: () -> Unit,
   onRetry: () -> Unit,
@@ -113,7 +122,13 @@ internal fun HotScreen(
 
   Box(modifier = modifier.fillMaxSize().background(GitNoteSurface)) {
     Column(modifier = Modifier.fillMaxSize()) {
-      HotTopBar(selected = state.period, onPeriodClick = onPeriodClick, onSearchClick = onSearchClick)
+      HotTopBar(
+        selectedPeriod = state.period,
+        selectedSource = state.source,
+        onPeriodClick = onPeriodClick,
+        onSourceClick = onSourceClick,
+        onSearchClick = onSearchClick,
+      )
       PullToRefreshBox(
         isRefreshing = state.isRefreshing,
         onRefresh = onRefresh,
@@ -125,20 +140,47 @@ internal fun HotScreen(
             ErrorState(message = hotErrorText(state.error), onRetry = onRetry)
           }
           state.cards.isEmpty() -> {
-            val isAllPeriod = state.period == HotPeriod.ALL
-            HotScrollableMessage {
-              EmptyState(
-                title = stringResource(R.string.feed_hot_empty_title),
-                message = stringResource(R.string.feed_hot_empty_message),
-                actionLabel =
-                  stringResource(
-                    if (isAllPeriod) R.string.feed_hot_empty_retry else R.string.feed_hot_empty_action,
-                  ),
-                onAction = {
-                  if (isAllPeriod) onRetry() else onPeriodClick(HotPeriod.ALL)
-                },
-                icon = GitNoteIcons.Hot,
-              )
+            if (state.source == HotSource.TRENDING && state.period == HotPeriod.ALL) {
+              // Trending 没有“总共”榜：解释限制并给出一键切到“搜索热榜”的入口，不把 ALL 静默当月榜。
+              HotScrollableMessage {
+                EmptyState(
+                  title = stringResource(R.string.feed_hot_trending_all_title),
+                  message = stringResource(R.string.feed_hot_trending_all_message),
+                  actionLabel = stringResource(R.string.feed_hot_trending_all_action),
+                  onAction = { onSourceClick(HotSource.SEARCH) },
+                  icon = GitNoteIcons.Hot,
+                )
+              }
+            } else {
+              val isSearchAll = state.source == HotSource.SEARCH && state.period == HotPeriod.ALL
+              val isTrending = state.source == HotSource.TRENDING
+              HotScrollableMessage {
+                EmptyState(
+                  title =
+                    stringResource(
+                      if (isTrending) R.string.feed_hot_trending_empty_title else R.string.feed_hot_empty_title,
+                    ),
+                  message =
+                    stringResource(
+                      if (isTrending) R.string.feed_hot_trending_empty_message else R.string.feed_hot_empty_message,
+                    ),
+                  actionLabel =
+                    stringResource(
+                      when {
+                        isSearchAll -> R.string.feed_hot_empty_retry
+                        isTrending -> R.string.feed_hot_trending_empty_action
+                        else -> R.string.feed_hot_empty_action
+                      },
+                    ),
+                  onAction = {
+                    when {
+                      isSearchAll || isTrending -> onRetry()
+                      else -> onPeriodClick(HotPeriod.ALL)
+                    }
+                  },
+                  icon = GitNoteIcons.Hot,
+                )
+              }
             }
           }
           else -> {
@@ -167,27 +209,34 @@ internal fun HotScreen(
 
 @Composable
 private fun HotTopBar(
-  selected: HotPeriod,
+  selectedPeriod: HotPeriod,
+  selectedSource: HotSource,
   onPeriodClick: (HotPeriod) -> Unit,
+  onSourceClick: (HotSource) -> Unit,
   onSearchClick: () -> Unit,
 ) {
   Row(
-    modifier = Modifier.fillMaxWidth().background(GitNoteSurface).heightIn(min = 52.dp).padding(start = 4.dp),
+    modifier =
+      Modifier.fillMaxWidth()
+        .background(GitNoteSurface)
+        .heightIn(min = 52.dp)
+        .padding(start = 8.dp, end = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-      HotPeriod.entries.forEach { period ->
-        Box(
-          modifier = Modifier.weight(1f),
-          contentAlignment = Alignment.Center,
-        ) {
-          PillTab(
-            text = hotPeriodLabel(period),
-            selected = period == selected,
-            onClick = { onPeriodClick(period) },
-            style = PillTabStyle.UNDERLINE,
-          )
-        }
+    HotPeriodFilter(selected = selectedPeriod, onPeriodClick = onPeriodClick)
+    Spacer(Modifier.width(6.dp))
+    Row(
+      modifier = Modifier.weight(1f),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      HotSource.entries.forEach { source ->
+        PillTab(
+          text = hotSourceLabel(source),
+          selected = source == selectedSource,
+          onClick = { onSourceClick(source) },
+          style = PillTabStyle.PILL,
+        )
       }
     }
     GitNoteIconButton(
@@ -195,8 +244,88 @@ private fun HotTopBar(
       contentDescription = stringResource(R.string.feed_action_search),
       onClick = onSearchClick,
       tint = GitNoteInk,
-      modifier = Modifier.padding(end = 4.dp),
     )
+  }
+}
+
+/** 时间范围筛选按钮：按钮本身显示当前值，点击后在 DropdownMenu 中选择今天/七天/三十天/总共。 */
+@Composable
+private fun HotPeriodFilter(
+  selected: HotPeriod,
+  onPeriodClick: (HotPeriod) -> Unit,
+) {
+  var expanded by remember { mutableStateOf(false) }
+  val selectedLabel = hotPeriodLabel(selected)
+  val description = stringResource(R.string.feed_hot_filter_description, selectedLabel)
+  val openLabel = stringResource(R.string.feed_hot_filter_open)
+  Box {
+    Row(
+      modifier =
+        Modifier
+          .heightIn(min = 34.dp)
+          .clip(RoundedCornerShape(18.dp))
+          .background(GitNoteSoft)
+          .clickable(role = Role.Button, onClickLabel = openLabel, onClick = { expanded = true })
+          .semantics { contentDescription = description }
+          .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(
+        imageVector = GitNoteIcons.Filter,
+        contentDescription = null,
+        tint = GitNoteRed,
+        modifier = Modifier.size(15.dp),
+      )
+      Spacer(Modifier.width(4.dp))
+      Text(
+        text = selectedLabel,
+        color = GitNoteInk,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+      )
+      Spacer(Modifier.width(2.dp))
+      Icon(
+        imageVector = GitNoteIcons.ArrowDown,
+        contentDescription = null,
+        tint = GitNoteMuted,
+        modifier = Modifier.size(13.dp),
+      )
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+      HotPeriod.entries.forEach { period ->
+        val isSelected = period == selected
+        DropdownMenuItem(
+          text = {
+            Text(
+              text = hotPeriodLabel(period),
+              color = if (isSelected) GitNoteRed else GitNoteInk,
+              fontSize = 14.sp,
+              lineHeight = 20.sp,
+              fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            )
+          },
+          trailingIcon =
+            if (isSelected) {
+              {
+                Icon(
+                  imageVector = GitNoteIcons.Check,
+                  contentDescription = null,
+                  tint = GitNoteRed,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            } else {
+              null
+            },
+          onClick = {
+            expanded = false
+            onPeriodClick(period)
+          },
+        )
+      }
+    }
   }
 }
 
@@ -401,6 +530,15 @@ private fun HotSkeleton(modifier: Modifier = Modifier) {
     }
   }
 }
+
+@Composable
+private fun hotSourceLabel(source: HotSource): String =
+  stringResource(
+    when (source) {
+      HotSource.TRENDING -> R.string.feed_hot_source_trending
+      HotSource.SEARCH -> R.string.feed_hot_source_search
+    },
+  )
 
 @Composable
 private fun hotPeriodLabel(period: HotPeriod): String =

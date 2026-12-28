@@ -23,9 +23,19 @@ enum class HotPeriod(val key: String) {
   ALL("all"),
 }
 
+/** 热门页的数据来源：GitHub Trending 页面，或原有的 Search API 热榜。 */
+enum class HotSource(val key: String) {
+  TRENDING("trending"),
+  SEARCH("search"),
+}
+
 /**
- * 发现/热门的真实 GitHub 查询映射。没有真实增长数据源，所以热门只按创建时间窗口 + Star 排序，
- * 不生成虚假的“期间增长量”。常量允许在真实网验收时微调，不改架构。
+ * 发现/搜索的真实 GitHub 查询映射。
+ *
+ * - Trending 来源由 [GitHubClient.getTrending] 抓取 `github.com/trending?since=...`，只有
+ *   每日/每周/每月，没有“总共”榜；不使用下面的 Search 查询。
+ * - [hotQuery] 仅用于 [HotSource.SEARCH] 的旧版“搜索热榜”：按创建时间窗口 + 最低 Star 过滤，
+ *   再按当前总 Star 降序；它不表示期间新增 Star，也不等同于 GitHub Trending。
  */
 object FeedQueries {
   const val PER_PAGE = 24
@@ -66,6 +76,19 @@ object FeedQueries {
   }
 
   fun hotSort(period: HotPeriod): SearchSort = SearchSort.STARS
+
+
+  /**
+   * Trending 结果复用搜索页缓存时的内部查询文本；`ALL` 没有对应的 GitHub Trending 时间范围。
+   * 使用 GitNote 内部命名空间，避免和用户输入的真实搜索词混淆。
+   */
+  fun trendingQueryText(period: HotPeriod): String? =
+    when (period) {
+      HotPeriod.TODAY -> "gitnote:trending:daily"
+      HotPeriod.WEEK -> "gitnote:trending:weekly"
+      HotPeriod.MONTH -> "gitnote:trending:monthly"
+      HotPeriod.ALL -> null
+    }
 
   fun authorFeedQuery(login: String): String = "author:${login.lowercase()}"
 

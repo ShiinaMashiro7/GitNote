@@ -2,15 +2,18 @@ package com.gitnote.app.feature.hot
 
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.HotPeriod
+import com.gitnote.app.core.common.HotSource
 import com.gitnote.app.core.model.RepoCard
 
 /**
  * 热门时间榜的不可变 UI 状态。
  *
- * 榜单只按“创建时间窗口 + Star 降序”展示真实 GitHub 数据，不保存或展示任何虚假的期间增长量。
+ * [source] 决定数据来源：Trending 为 GitHub 页面热榜，搜索热榜为原有的 Search API 榜单。
+ * 不保存或展示任何虚假的期间增长量。
  */
 data class HotUiState(
   val period: HotPeriod = HotPeriod.TODAY,
+  val source: HotSource = HotSource.TRENDING,
   val cards: List<RepoCard> = emptyList(),
   val isInitialLoading: Boolean = true,
   val isRefreshing: Boolean = false,
