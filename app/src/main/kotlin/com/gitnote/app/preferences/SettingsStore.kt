@@ -29,6 +29,9 @@ interface SettingsStore {
   /** 切换 README 翻译引擎（AI / 本地）。 */
   suspend fun setTranslationEngine(engine: TranslationEngine)
 
+  /** 开关“预翻译仓库描述”；只影响卡片描述，不预生成其他内容。 */
+  suspend fun setTranslateRepoDescriptions(enabled: Boolean)
+
   /** 一次性保存 AI 配置：baseUrl（去首尾空白与末尾斜杠）、model、targetLanguage。 */
   suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String)
 

@@ -16,9 +16,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class TranslationSettingsPending { Engine, TargetLanguage, LanguagePack }
+enum class TranslationSettingsPending { Engine, TargetLanguage, LanguagePack, TranslateDescriptions }
 
-enum class TranslationSettingsFeedback { EngineSaved, TargetLanguageSaved, PackDownloaded, PackDeleted }
+enum class TranslationSettingsFeedback {
+  EngineSaved,
+  TargetLanguageSaved,
+  PackDownloaded,
+  PackDeleted,
+  TranslateDescriptionsSaved,
+}
 
 data class LanguagePackUiState(
   val languageTag: String,
@@ -32,6 +38,7 @@ data class TranslationSettingsUiState(
   val engine: TranslationEngine = TranslationEngine.AI,
   val targetLanguage: String = TranslationLanguages.ZH_CN,
   val keyConfigured: Boolean = false,
+  val translateDescriptions: Boolean = false,
   val packs: List<LanguagePackUiState> =
     TranslationLanguages.SUPPORTED.map { LanguagePackUiState(languageTag = it) },
   val packsLoading: Boolean = true,
@@ -65,6 +72,7 @@ class TranslationSettingsViewModel(
             engine = settings.translationEngine,
             targetLanguage = TranslationLanguages.normalize(settings.targetLanguage),
             keyConfigured = settings.keyConfigured,
+            translateDescriptions = settings.translateRepoDescriptions,
           )
         }
       }
@@ -139,6 +147,39 @@ class TranslationSettingsViewModel(
               pending = null,
               targetLanguage = tag,
               feedback = TranslationSettingsFeedback.TargetLanguageSaved,
+              error = null,
+            )
+          }
+        is AppResult.Failure ->
+          _state.update { it.copy(pending = null, error = result.error, feedback = null) }
+      }
+    }
+  }
+
+  /** 开关“预翻译仓库描述”；只更新设置，实际翻译由列表观察时在后台按需触发。 */
+  fun setTranslateDescriptions(enabled: Boolean) {
+    val current = _state.value
+    if (current.busy || current.translateDescriptions == enabled) return
+    _state.update {
+      it.copy(
+        pending = TranslationSettingsPending.TranslateDescriptions,
+        error = null,
+        feedback = null,
+      )
+    }
+    viewModelScope.launch {
+      val result =
+        runSettingsCall {
+          repository.setTranslateRepoDescriptions(enabled)
+          AppResult.Success(Unit)
+        }
+      when (result) {
+        is AppResult.Success ->
+          _state.update {
+            it.copy(
+              pending = null,
+              translateDescriptions = enabled,
+              feedback = TranslationSettingsFeedback.TranslateDescriptionsSaved,
               error = null,
             )
           }

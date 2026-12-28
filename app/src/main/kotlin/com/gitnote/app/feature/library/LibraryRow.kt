@@ -42,6 +42,7 @@ import com.gitnote.app.core.designsystem.theme.GitNoteIndigoDeep
 import com.gitnote.app.core.designsystem.theme.GitNoteIndigoSoft
 import com.gitnote.app.core.designsystem.theme.GitNoteInk
 import com.gitnote.app.core.designsystem.theme.GitNoteMeta
+import com.gitnote.app.core.designsystem.theme.GitNoteMuted
 import com.gitnote.app.core.designsystem.theme.GitNoteRed
 import com.gitnote.app.core.designsystem.theme.GitNoteSubtle
 import com.gitnote.app.core.model.RepoCard
@@ -76,6 +77,8 @@ fun LibraryRow(
   val displayName = repo.name.ifBlank { repo.fullName }
   val owner = repo.ownerLogin.ifBlank { repo.fullName.substringBefore('/') }
   val description = repo.description?.takeIf { it.isNotBlank() } ?: repo.fullName
+  val translatedDescription =
+    card.translatedDescription?.takeIf { it.isNotBlank() && it != description }
   val now = remember { System.currentTimeMillis() }
   val updatedAt = repo.pushedAt ?: repo.updatedAt
 
@@ -143,6 +146,17 @@ fun LibraryRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
+          if (translatedDescription != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+              text = translatedDescription,
+              color = GitNoteMuted,
+              fontSize = 12.5.sp,
+              lineHeight = 18.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
         if (showStarStatus) {
           StarStatusIndicator(card = card, modifier = Modifier.padding(start = 6.dp))

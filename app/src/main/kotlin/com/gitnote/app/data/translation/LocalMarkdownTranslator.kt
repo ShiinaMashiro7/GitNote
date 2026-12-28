@@ -12,7 +12,8 @@ import com.gitnote.app.core.model.TranslationLanguages
  * 而是通过词法切分把非文本结构当作屏障，逐段翻译后按原顺序拼回。
  *
  * 支持范围：Markdown README 章节块、英文 ↔ 简体中文。代码/注释/原始 HTML 块不翻译；
- * 链接文字、标题、列表项、表格单元格和常见行内强调中的文字会翻译。
+ * 链接文字、标题、列表项、表格单元格和常见行内强调中的文字会翻译。段落混有其他语言
+ * （日文假名、韩文、俄语等）时不会忽略整段，只翻译其中目标源语言的片段并保留其他文字。
  */
 internal class LocalMarkdownTranslator(
   private val translateText: suspend (text: String, sourceLanguage: String, targetLanguage: String) -> AppResult<String>,
@@ -181,53 +182,119 @@ internal class LocalMarkdownTranslator(
     val leading = text.substring(0, start)
     val trailing = text.substring(end)
 
-    val decision = languageDecision(core, target)
-    if (decision.unsupported) {
-      return AppResult.Failure(AppError.Validation("本地翻译目前仅支持英文与简体中文"))
-    }
-    if (!decision.needsTranslation || decision.source == null) {
-      return AppResult.Success(text)
-    }
-
-    return when (val translated = translateLongText(core, decision.source, target)) {
+    val translated =
+      if (target == TranslationLanguages.ZH_CN) {
+        translateScriptRuns(
+          text = core,
+          eligibleScript = Character.UnicodeScript.LATIN,
+          sourceLanguage = TranslationLanguages.EN,
+          targetLanguage = target,
+        )
+      } else {
+        // 目标英文时只处理中文（汉字）。日文假名/韩文谚文等与汉字混排的片段视为非纯中文，
+        // 整段保留，避免把「こんにちは世界」中的汉字拆出来当中文翻译。
+        translateChineseRuns(core, target)
+      }
+    return when (translated) {
       is AppResult.Failure -> translated
       is AppResult.Success -> AppResult.Success(leading + translated.value + trailing)
     }
   }
 
-  private data class LanguageDecision(
-    val needsTranslation: Boolean = false,
-    val source: String? = null,
-    val unsupported: Boolean = false,
-  )
-
-  private fun languageDecision(text: String, target: String): LanguageDecision {
-    var han = 0
-    var latin = 0
-    var unsupported = false
-    for (ch in text) {
-      if (!ch.isLetter()) continue
-      when (Character.UnicodeScript.of(ch.code)) {
-        Character.UnicodeScript.HAN -> han++
-        Character.UnicodeScript.LATIN -> latin++
-        in UNSUPPORTED_SCRIPTS -> unsupported = true
-        else -> Unit
+  /**
+   * 只把 [eligibleScript] 的字母间隔（含中间的空白、数字、标点）作为可翻译片段，其他文字脚本的
+   * 字母是屏障，原样保留。例如目标中文时，日语/韩语/俄语与英文混排的段落只翻译英文片段；
+   * 目标英文时，中文与英文混排的段落只翻译中文片段。片段两端的空白和标点留在片段外，
+   * 不会交给 NMT。
+   */
+  private suspend fun translateScriptRuns(
+    text: String,
+    eligibleScript: Character.UnicodeScript,
+    sourceLanguage: String,
+    targetLanguage: String,
+  ): AppResult<String> {
+    val out = StringBuilder(text.length + 16)
+    val n = text.length
+    var i = 0
+    while (i < n) {
+      if (scriptOf(text[i]) != eligibleScript) {
+        out.append(text[i])
+        i++
+        continue
       }
+      val start = i
+      var lastEligible = i
+      var j = i + 1
+      while (j < n) {
+        val script = scriptOf(text[j])
+        if (script == eligibleScript) {
+          lastEligible = j
+          j++
+        } else if (isBlockingLetter(text[j], eligibleScript)) {
+          break
+        } else {
+          // 空白、标点、数字等中性字符先向前看；若在遇到屏障前还有可翻译字母，则保留在片段中。
+          j++
+        }
+      }
+      val island = text.substring(start, lastEligible + 1)
+      when (val translated = translateLongText(island, sourceLanguage, targetLanguage)) {
+        is AppResult.Failure -> return translated
+        is AppResult.Success -> out.append(translated.value)
+      }
+      i = lastEligible + 1
     }
-    if (unsupported) return LanguageDecision(unsupported = true)
-    return if (target == TranslationLanguages.ZH_CN) {
-      when {
-        han > 0 || latin == 0 -> LanguageDecision()
-        else -> LanguageDecision(needsTranslation = true, source = TranslationLanguages.EN)
-      }
-    } else {
-      if (han > 0) {
-        LanguageDecision(needsTranslation = true, source = TranslationLanguages.ZH_CN)
-      } else {
-        LanguageDecision()
-      }
-    }
+    return AppResult.Success(out.toString())
   }
+
+  private suspend fun translateChineseRuns(text: String, target: String): AppResult<String> {
+    val out = StringBuilder(text.length + 16)
+    val n = text.length
+    var i = 0
+    while (i < n) {
+      if (text[i].isWhitespace()) {
+        out.append(text[i])
+        i++
+        continue
+      }
+      val start = i
+      while (i < n && !text[i].isWhitespace()) i++
+      val segment = text.substring(start, i)
+      // 以空白分隔的词内出现假名、谚文、西里尔等第三种文字时，保留该词中的全部汉字。
+      if (containsOtherScriptLetter(segment)) {
+        out.append(segment)
+      } else {
+        when (
+          val translated =
+            translateScriptRuns(
+              text = segment,
+              eligibleScript = Character.UnicodeScript.HAN,
+              sourceLanguage = TranslationLanguages.ZH_CN,
+              targetLanguage = target,
+            )
+        ) {
+          is AppResult.Failure -> return translated
+          is AppResult.Success -> out.append(translated.value)
+        }
+      }
+    }
+    return AppResult.Success(out.toString())
+  }
+
+  private fun containsOtherScriptLetter(text: String): Boolean =
+    text.any { ch ->
+      if (!ch.isLetter()) {
+        false
+      } else {
+        val script = scriptOf(ch)
+        script != Character.UnicodeScript.HAN && script != Character.UnicodeScript.LATIN
+      }
+    }
+
+  private fun isBlockingLetter(ch: Char, eligibleScript: Character.UnicodeScript): Boolean =
+    ch.isLetter() && scriptOf(ch) != eligibleScript
+
+  private fun scriptOf(ch: Char): Character.UnicodeScript = Character.UnicodeScript.of(ch.code)
 
   private suspend fun translateLongText(text: String, source: String, target: String): AppResult<String> {
     val chunks = splitForTranslation(text)
@@ -468,29 +535,6 @@ internal class LocalMarkdownTranslator(
   private companion object {
     const val MAX_CHUNK_CHARS: Int = 1_500
     val SENTENCE_ENDS: Set<Char> = setOf('.', '!', '?', '。', '！', '？', ';', '；')
-
-    val UNSUPPORTED_SCRIPTS: Set<Character.UnicodeScript> =
-      setOf(
-        Character.UnicodeScript.HIRAGANA,
-        Character.UnicodeScript.KATAKANA,
-        Character.UnicodeScript.HANGUL,
-        Character.UnicodeScript.CYRILLIC,
-        Character.UnicodeScript.ARABIC,
-        Character.UnicodeScript.HEBREW,
-        Character.UnicodeScript.THAI,
-        Character.UnicodeScript.DEVANAGARI,
-        Character.UnicodeScript.BENGALI,
-        Character.UnicodeScript.GURMUKHI,
-        Character.UnicodeScript.GUJARATI,
-        Character.UnicodeScript.ORIYA,
-        Character.UnicodeScript.TAMIL,
-        Character.UnicodeScript.TELUGU,
-        Character.UnicodeScript.KANNADA,
-        Character.UnicodeScript.MALAYALAM,
-        Character.UnicodeScript.LAO,
-        Character.UnicodeScript.KHMER,
-        Character.UnicodeScript.MYANMAR,
-      )
 
     val FENCE_PATTERN = Regex("^ {0,3}(`{3,}|~{3,})(.*)$")
     val VERBATIM_OPEN_REGEX = Regex("(?i)<(pre|code|script|style|svg|textarea|plaintext)(?:\\s|>|$)")

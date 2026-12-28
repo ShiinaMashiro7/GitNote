@@ -115,7 +115,7 @@ class LocalMarkdownTranslatorTest {
   @Test
   fun `target-language text is left untouched and does not call the backend`() = runTest {
     val fake = RecordingTranslator()
-    val chinese = "# 你好世界\n\n这是中文段落，包含 English 单词。\n"
+    val chinese = "# 你好世界\n\n这是中文段落。\n"
     assertEquals(
       chinese,
       success(fake.translator.translate(chinese, TranslationLanguages.ZH_CN)),
@@ -133,7 +133,7 @@ class LocalMarkdownTranslatorTest {
     val fake = RecordingTranslator(transform = { "EN($it)" })
     val out = success(fake.translator.translate("# 你好世界\n\n这是中文段落。", TranslationLanguages.EN))
     assertTrue(out.startsWith("# EN(你好世界)"))
-    assertTrue(out.contains("EN(这是中文段落。)"))
+    assertTrue(out.contains("EN(这是中文段落)。"))
     assertTrue(fake.calls.all { it.source == "zh-CN" && it.target == "en" })
   }
 
@@ -156,16 +156,48 @@ class LocalMarkdownTranslatorTest {
   }
 
   @Test
-  fun `unsupported target language and unsupported scripts fail clearly`() = runTest {
+  fun `unsupported target language fails clearly but other scripts alone are preserved`() = runTest {
     val fake = RecordingTranslator()
     val badTarget = fake.translator.translate("# Hello", "ja")
     assertTrue((badTarget as AppResult.Failure).error is AppError.Validation)
     assertTrue((badTarget.error as AppError.Validation).reason.contains("仅支持"))
 
-    val japanese = fake.translator.translate("# こんにちは世界", TranslationLanguages.ZH_CN)
-    val failure = japanese as AppResult.Failure
-    assertTrue((failure.error as AppError.Validation).reason.contains("仅支持"))
+    val japanese = "# こんにちは世界\n\nПривет, 世界"
+    assertEquals(
+      japanese,
+      success(fake.translator.translate(japanese, TranslationLanguages.ZH_CN)),
+    )
     assertTrue(fake.calls.isEmpty())
+  }
+
+  @Test
+  fun `mixed paragraph translates only english when target is chinese`() = runTest {
+    val fake = RecordingTranslator()
+    val input = "你好 World，こんにちは Hello，Привет Code。\n\n한국어 Mixed text."
+    val out = success(fake.translator.translate(input, TranslationLanguages.ZH_CN))
+    assertEquals(
+      "你好 译(World)，こんにちは 译(Hello)，Привет 译(Code)。\n\n한국어 译(Mixed text).",
+      out,
+    )
+    assertEquals(
+      listOf("World", "Hello", "Code", "Mixed text"),
+      fake.calls.map { it.text },
+    )
+    assertTrue(fake.calls.all { it.source == "en" && it.target == "zh-CN" })
+  }
+
+  @Test
+  fun `mixed paragraph translates only chinese when target is english`() = runTest {
+    val fake = RecordingTranslator(transform = { "EN($it)" })
+    val input = "こんにちは世界 Hello 你好，世界！ 한국어 中文"
+    val out = success(fake.translator.translate(input, TranslationLanguages.EN))
+    // 「こんにちは世界」和「한국어」含假名/谚文，整词保留；英文原样保留；纯中文片段被翻译。
+    assertEquals(
+      "こんにちは世界 Hello EN(你好，世界)！ 한국어 EN(中文)",
+      out,
+    )
+    assertEquals(listOf("你好，世界", "中文"), fake.calls.map { it.text })
+    assertTrue(fake.calls.all { it.source == "zh-CN" && it.target == "en" })
   }
 
   @Test
@@ -181,7 +213,9 @@ class LocalMarkdownTranslatorTest {
     assertTrue(result is AppResult.Success)
     assertTrue(calls.size > 1)
     assertTrue(calls.all { it.text.length <= 1500 })
-    assertEquals(calls.size, (result as AppResult.Success).value.length)
+    val value = (result as AppResult.Success).value
+    assertEquals(calls.size, value.count { it == '中' })
+    assertTrue(value.endsWith("500"))
   }
 
   @Test

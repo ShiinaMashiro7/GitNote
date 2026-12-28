@@ -134,6 +134,7 @@ class SettingsAndSecretsTest {
     store.setDebugLoggingEnabled(true)
     store.setNetworkProxy(true, "  proxy.example.com  ", 7890)
     store.setTranslationEngine(TranslationEngine.LOCAL)
+    store.setTranslateRepoDescriptions(true)
     store.saveAiConfig("  https://api.example.com/v1///  ", "  my-model  ", "  en  ")
     store.addRecentSearch("kotlin")
     store.addRecentSearch("room")
@@ -146,6 +147,7 @@ class SettingsAndSecretsTest {
     assertEquals("proxy.example.com", settings.networkProxyHost)
     assertEquals(7890, settings.networkProxyPort)
     assertEquals(TranslationEngine.LOCAL, settings.translationEngine)
+    assertTrue(settings.translateRepoDescriptions)
     assertEquals("https://api.example.com/v1", settings.baseUrl) // trim + 去尾部斜杠（保留路径大小写）
     assertEquals("my-model", settings.model)
     assertEquals("en", settings.targetLanguage)
@@ -167,6 +169,7 @@ class SettingsAndSecretsTest {
     assertEquals("proxy.example.com", persisted.networkProxyHost)
     assertEquals(7890, persisted.networkProxyPort)
     assertEquals(TranslationEngine.LOCAL, persisted.translationEngine)
+    assertTrue(persisted.translateRepoDescriptions)
     assertEquals("https://api.example.com/v1", persisted.baseUrl)
     assertEquals("my-model", persisted.model)
     assertEquals("en", persisted.targetLanguage)
@@ -178,6 +181,7 @@ class SettingsAndSecretsTest {
     reopened.setTargetLanguage(" ja ")
     reopened.setNetworkProxy(false, "127.0.0.1", 1080)
     reopened.setTranslationEngine(TranslationEngine.AI)
+    reopened.setTranslateRepoDescriptions(false)
     val updated = reopened.settings.first()
     assertEquals("https://api.deepseek.com", updated.baseUrl)
     assertEquals("deepseek", updated.provider)
@@ -187,6 +191,7 @@ class SettingsAndSecretsTest {
     assertEquals("127.0.0.1", updated.networkProxyHost)
     assertEquals(1080, updated.networkProxyPort)
     assertEquals(TranslationEngine.AI, updated.translationEngine)
+    assertFalse(updated.translateRepoDescriptions)
 
     // AI 用量累计：token 累加，费用缺失时不计入已知费用；有费用时累加并标记已上报
     reopened.recordAiUsage(tokens = 1_500, costMicros = 250)

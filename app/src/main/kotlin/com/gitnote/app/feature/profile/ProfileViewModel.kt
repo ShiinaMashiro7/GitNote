@@ -11,6 +11,8 @@ import com.gitnote.app.core.common.runCatchingSuspend
 import com.gitnote.app.core.model.Account
 import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.CacheStats
+import com.gitnote.app.core.model.ReadmePreloadProgress
+import com.gitnote.app.core.model.ReadmePreloadSummary
 import com.gitnote.app.domain.repository.DemoDataActions
 import com.gitnote.app.domain.repository.GitNoteRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,7 @@ enum class ProfileBusy {
   LOAD_DEMO,
   CLEAR_DEMO,
   SAVE_HISTORY,
+  PRELOAD,
 }
 
 /** 需要 AlertDialog 二次确认的操作。 */
@@ -68,6 +71,11 @@ data class ProfileUiState(
   val demoAvailable: Boolean = false,
   val pendingConfirmation: ProfileConfirmation? = null,
   val notice: ProfileNotice? = null,
+  /** 正在进行的 README/图片预加载进度；不在预加载时为 null。 */
+  val preloadProgress: ReadmePreloadProgress? = null,
+  /** 最近一次预加载的汇总；重新开始预加载或清缓存时清空。 */
+  val preloadSummary: ReadmePreloadSummary? = null,
+  val preloadError: AppError? = null,
 ) {
   /** AI 速览/翻译的本地缓存条数。 */
   val aiCacheCount: Int
@@ -269,6 +277,54 @@ class ProfileViewModel(
     }
   }
 
+  /**
+   * 手动预加载一批 README 与图片（最多 8 个缺失/过期仓库）。期间占用 [ProfileUiState.busy]，
+   * 按钮与其他清理/加载操作互斥；进度写入 [ProfileUiState.preloadProgress]。
+   * 批次内部的 README/图片错误会汇总在 [ProfileUiState.preloadSummary]（并写错误日志），
+   * 只有整批无法执行（如仓库抛异常）才写 [ProfileUiState.preloadError]。
+   */
+  fun preloadReadmes() {
+    val state = _uiState.value
+    if (state.busy != null) return
+    _uiState.update {
+      it.copy(
+        busy = ProfileBusy.PRELOAD,
+        preloadProgress = null,
+        preloadSummary = null,
+        preloadError = null,
+      )
+    }
+    viewModelScope.launch {
+      val result =
+        safeResult {
+          repository.preloadReadmesAndImages { progress ->
+            _uiState.update { it.copy(preloadProgress = progress) }
+          }
+        }
+      when (result) {
+        is AppResult.Success -> {
+          reloadStats()
+          _uiState.update {
+            it.copy(
+              busy = if (it.busy == ProfileBusy.PRELOAD) null else it.busy,
+              preloadProgress = null,
+              preloadSummary = result.value,
+              preloadError = null,
+            )
+          }
+        }
+        is AppResult.Failure ->
+          _uiState.update {
+            it.copy(
+              busy = if (it.busy == ProfileBusy.PRELOAD) null else it.busy,
+              preloadProgress = null,
+              preloadError = result.error,
+            )
+          }
+      }
+    }
+  }
+
   /** 关闭结果/错误提示框。 */
   fun dismissNotice() {
     _uiState.update { it.copy(notice = null) }
@@ -279,6 +335,7 @@ class ProfileViewModel(
     action: suspend () -> AppResult<Unit>,
     onSuccess: ProfileNotice,
   ) {
+    val resetPreload = busy == ProfileBusy.CLEAR_CACHE || busy == ProfileBusy.CLEAR_PERSONAL_DATA
     _uiState.update { it.copy(busy = busy) }
     viewModelScope.launch {
       val notice = when (val result = safeResult { action() }) {
@@ -293,6 +350,9 @@ class ProfileViewModel(
           busy = if (it.busy == busy) null else it.busy,
           pendingConfirmation = null,
           notice = notice,
+          preloadProgress = if (resetPreload) null else it.preloadProgress,
+          preloadSummary = if (resetPreload) null else it.preloadSummary,
+          preloadError = if (resetPreload) null else it.preloadError,
         )
       }
     }

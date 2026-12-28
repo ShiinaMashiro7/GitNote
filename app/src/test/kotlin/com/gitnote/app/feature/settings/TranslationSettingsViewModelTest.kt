@@ -48,6 +48,7 @@ class TranslationSettingsViewModelTest {
           translationEngine = TranslationEngine.LOCAL,
           targetLanguage = "en",
           keyConfigured = true,
+          translateRepoDescriptions = true,
         ),
       ).apply { packs.value = setOf("zh-CN") }
     val vm = TranslationSettingsViewModel(repo)
@@ -58,6 +59,7 @@ class TranslationSettingsViewModelTest {
     assertEquals(TranslationEngine.LOCAL, state.engine)
     assertEquals("en", state.targetLanguage)
     assertTrue(state.keyConfigured)
+    assertTrue(state.translateDescriptions)
     assertFalse(state.packsLoading)
     assertTrue(state.packs.first { it.languageTag == "zh-CN" }.downloaded)
     assertFalse(state.packs.first { it.languageTag == "en" }.downloaded)
@@ -243,6 +245,46 @@ class TranslationSettingsViewModelTest {
   }
 
   @Test
+  fun `translate descriptions toggle persists and feedback reflects state`() = runTest(dispatcher) {
+    val repo = FakeTranslationRepository(AppSettings(translateRepoDescriptions = true))
+    val vm = TranslationSettingsViewModel(repo)
+    advanceUntilIdle()
+    assertTrue(vm.state.value.translateDescriptions)
+
+    vm.setTranslateDescriptions(false)
+    advanceUntilIdle()
+
+    assertEquals(listOf(false), repo.translateDescriptionsCalls)
+    assertFalse(repo.settings.value.translateRepoDescriptions)
+    val state = vm.state.value
+    assertFalse(state.translateDescriptions)
+    assertNull(state.pending)
+    assertEquals(TranslationSettingsFeedback.TranslateDescriptionsSaved, state.feedback)
+    assertNull(state.error)
+
+    vm.setTranslateDescriptions(false)
+    advanceUntilIdle()
+    assertEquals(1, repo.translateDescriptionsCalls.size)
+  }
+
+  @Test
+  fun `translate descriptions failure keeps previous state and surfaces error`() = runTest(dispatcher) {
+    val repo = FakeTranslationRepository().apply { translateDescriptionsError = AppError.Offline }
+    val vm = TranslationSettingsViewModel(repo)
+    advanceUntilIdle()
+
+    vm.setTranslateDescriptions(true)
+    advanceUntilIdle()
+
+    val state = vm.state.value
+    assertFalse(state.translateDescriptions)
+    assertFalse(repo.settings.value.translateRepoDescriptions)
+    assertNull(state.pending)
+    assertEquals(AppError.Offline, state.error)
+    assertNull(state.feedback)
+  }
+
+  @Test
   fun `pack status load failure is surfaced without blocking settings`() = runTest(dispatcher) {
     val repo =
       FakeTranslationRepository().apply {
@@ -264,7 +306,9 @@ class TranslationSettingsViewModelTest {
     val targetCalls = mutableListOf<String>()
     val downloadCalls = mutableListOf<String>()
     val deleteCalls = mutableListOf<String>()
+    val translateDescriptionsCalls = mutableListOf<Boolean>()
     var engineError: Throwable? = null
+    var translateDescriptionsError: Throwable? = null
     var targetResult: AppResult<Unit> = AppResult.Success(Unit)
     var downloadResult: AppResult<Unit> = AppResult.Success(Unit)
     var deleteResult: AppResult<Unit> = AppResult.Success(Unit)
@@ -277,6 +321,12 @@ class TranslationSettingsViewModelTest {
       engineCalls += engine
       engineError?.let { throw it }
       settings.update { it.copy(translationEngine = engine) }
+    }
+
+    override suspend fun setTranslateRepoDescriptions(enabled: Boolean) {
+      translateDescriptionsCalls += enabled
+      translateDescriptionsError?.let { throw it }
+      settings.update { it.copy(translateRepoDescriptions = enabled) }
     }
 
     override suspend fun setTranslationTargetLanguage(language: String): AppResult<Unit> {

@@ -58,6 +58,8 @@ data class RepoCard(
   val starTarget: Boolean? = null,
   val starError: String? = null,
   val hasUpdate: Boolean = false,
+  /** 与原描述语言不同时的译文；仅“预翻译仓库描述”开启时由仓库填入，展示在原描述下方。 */
+  val translatedDescription: String? = null,
 )
 
 data class RepoDetail(
@@ -174,6 +176,8 @@ data class AppSettings(
   val networkProxyEnabled: Boolean = false,
   val networkProxyHost: String = "",
   val networkProxyPort: Int = 0,
+  /** 是否在卡片原描述下方自动显示仓库描述译文；默认关闭。只翻译 description，不预生成 README/AI 速览。 */
+  val translateRepoDescriptions: Boolean = false,
 ) {
   val provider: String
     get() = if (baseUrl.trim().trimEnd('/').lowercase() == "https://api.deepseek.com") "deepseek" else "custom"
@@ -182,6 +186,32 @@ data class AppSettings(
     const val DEFAULT_BASE_URL = "https://api.deepseek.com"
     const val DEFAULT_MODEL = "deepseek-chat"
   }
+}
+
+/** README/图片预加载的进行中进度；[total] 为本批选中的仓库数。 */
+data class ReadmePreloadProgress(
+  val processed: Int,
+  val total: Int,
+  val currentRepo: String? = null,
+)
+
+/**
+ * 一次 README/图片预加载的汇总结果。README 无内容记为 [readmesMissing]（不算错误）；
+ * 图片预加载失败数与 README 失败数分别统计，[firstError] 保留首个错误摘要。
+ */
+data class ReadmePreloadSummary(
+  val selected: Int = 0,
+  val processed: Int = 0,
+  val readmesLoaded: Int = 0,
+  val readmesMissing: Int = 0,
+  val readmesFailed: Int = 0,
+  val imagesPrefetched: Int = 0,
+  val imagesFailed: Int = 0,
+  val firstError: String? = null,
+  val stoppedEarly: Boolean = false,
+) {
+  val hasErrors: Boolean
+    get() = readmesFailed > 0 || imagesFailed > 0 || stoppedEarly
 }
 
 data class CacheStats(

@@ -8,10 +8,13 @@ import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.common.CacheKeys
 import com.gitnote.app.core.common.TimeProvider
 import com.gitnote.app.core.model.AppSettings
+import com.gitnote.app.core.model.SearchSort
 import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.data.local.AiResultCacheEntity
 import com.gitnote.app.data.local.GitNoteDatabase
 import com.gitnote.app.data.local.RepoCacheEntity
+import com.gitnote.app.data.local.SearchPageCacheEntity
+import com.gitnote.app.data.local.StorageDefaults
 import com.gitnote.app.data.remote.ai.AiClient
 import com.gitnote.app.data.remote.github.GitHubAuthClient
 import com.gitnote.app.data.remote.github.GitHubClient
@@ -19,9 +22,15 @@ import com.gitnote.app.data.translation.LocalTranslationBackend
 import com.gitnote.app.preferences.SettingsStore
 import com.gitnote.app.security.SecretStore
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -68,14 +77,14 @@ class LocalTranslationRepositoryTest {
     db.close()
   }
 
-  private suspend fun seedRepo() {
+  private suspend fun seedRepo(description: String = "示例仓库") {
     db.repoDao().upsertRepo(
       RepoCacheEntity(
         repoId = 101L,
         fullName = "octocat/hello-world",
         ownerLogin = "octocat",
         repoName = "hello-world",
-        description = "示例仓库",
+        description = description,
         language = "Kotlin",
         stargazersCount = 10,
         forksCount = 2,
@@ -89,7 +98,7 @@ class LocalTranslationRepositoryTest {
     )
   }
 
-  private fun repository(): DefaultGitNoteRepository {
+  private fun repository(backgroundScope: CoroutineScope? = null): DefaultGitNoteRepository {
     val github = GitHubClient(httpClient = http, baseUrl = "https://api.github.com", tokenProvider = null)
     val auth = GitHubAuthClient(http, githubBaseUrl = "https://api.github.com", oauthBaseUrl = "https://github.com")
     return DefaultGitNoteRepository(
@@ -101,6 +110,7 @@ class LocalTranslationRepositoryTest {
       aiClient = AiClient(http),
       timeProvider = TimeProvider { now },
       localTranslationBackend = backend,
+      backgroundScope = backgroundScope,
     )
   }
 
@@ -250,6 +260,106 @@ class LocalTranslationRepositoryTest {
     assertEquals(listOf("zh-CN"), backend.downloadCalls)
   }
 
+  @Test
+  fun repoDescription_local_onlyTranslatesDescription_mixesScripts_cachesAndDoesNotBill(): Unit = runBlocking {
+    seedRepo()
+    backend.downloaded += "zh-CN"
+    backend.translateResult = { text -> AppResult.Success("译($text)") }
+    val repository = repository()
+
+    val first = repository.translateRepoDescription(101L, "Hello 你好 World")
+    val firstValue =
+      when (first) {
+        is AppResult.Success -> first.value
+        is AppResult.Failure -> throw AssertionError("description translation failed: ${first.error}")
+      }
+    // 只翻译英文岛，保留中文和空格；不会把仓库名或 README 传入。
+    assertEquals("译(Hello) 你好 译(World)", firstValue.output)
+    assertFalse(firstValue.cached)
+    assertFalse(firstValue.billable)
+    assertNull(firstValue.tokensIn)
+    assertNull(firstValue.tokensOut)
+    assertEquals(listOf("Hello", "World"), backend.translateTexts)
+    assertEquals(0, settings.recordUsageCalls)
+
+    val row =
+      db.aiCacheDao().find(
+        CacheKeys.aiCacheKey(
+          task = com.gitnote.app.core.model.AiTask.META_TRANSLATION,
+          repoId = 101L,
+          readmeSha = null,
+          sourceSha = CacheKeys.sha256Hex("Hello 你好 World"),
+          targetLanguage = "zh-CN",
+          provider = "local",
+          endpointFingerprint = CacheKeys.endpointFingerprint("local://mlkit-translate"),
+          model = "mlkit-v1",
+          promptVersion = 1,
+          preprocessVersion = 1,
+        ),
+      )
+    assertNotNull("description translation should be cached", row)
+    assertEquals("meta_translation", row!!.taskKind)
+    assertNull(row.readmeSha)
+
+    val second = repository.translateRepoDescription(101L, "Hello 你好 World")
+    val secondValue = (second as AppResult.Success).value
+    assertTrue(secondValue.cached)
+    assertFalse(secondValue.billable)
+    assertEquals("译(Hello) 你好 译(World)", secondValue.output)
+    assertEquals("cache hit must not call backend", 2, backend.translateTexts.size)
+
+    backend.downloaded.clear()
+    val missing = repository.translateRepoDescription(101L, "Another text")
+    val missingError = (missing as AppResult.Failure).error as AppError.Validation
+    assertTrue(missingError.reason.contains("语言包未下载"))
+    assertEquals(2, backend.translateTexts.size)
+  }
+
+  @Test
+  fun observeFeed_autoTranslatesRepoDescription_andAppendsToOriginal(): Unit = runBlocking {
+    seedRepo(description = "Hello World")
+    backend.downloaded += "zh-CN"
+    backend.translateResult = { text -> AppResult.Success("你好世界") }
+    settings.state.value = settings.state.value.copy(translateRepoDescriptions = true)
+    val query = "stars:>1000 archived:false"
+    val key =
+      CacheKeys.searchCacheKey(
+        CacheKeys.normalizeQuery(query),
+        1,
+        SearchSort.BEST_MATCH,
+        StorageDefaults.SEARCH_PER_PAGE,
+      )
+    db.searchDao().replacePageWithRepoIds(
+      SearchPageCacheEntity(
+        cacheKey = key,
+        queryText = query,
+        page = 1,
+        sort = SearchSort.BEST_MATCH.apiValue,
+        perPage = StorageDefaults.SEARCH_PER_PAGE,
+        totalCount = 1,
+        fetchedAt = now,
+        expiresAt = now + 60_000,
+      ),
+      listOf(101L),
+    )
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    try {
+      val repository = repository(backgroundScope = scope)
+      val cards =
+        withTimeout(5_000) {
+          repository
+            .observeFeed(query, SearchSort.BEST_MATCH, 1)
+            .first { it.firstOrNull()?.translatedDescription != null }
+        }
+      val card = cards.first()
+      assertEquals("Hello World", card.repo.description)
+      assertEquals("你好世界", card.translatedDescription)
+      assertEquals(listOf("Hello World"), backend.translateTexts)
+    } finally {
+      scope.cancel()
+    }
+  }
+
   private class FakeLocalBackend : LocalTranslationBackend {
     val downloaded = mutableSetOf<String>()
     val translateTexts = mutableListOf<String>()
@@ -297,6 +407,10 @@ class LocalTranslationRepositoryTest {
 
     override suspend fun setTranslationEngine(engine: TranslationEngine) {
       state.value = state.value.copy(translationEngine = engine)
+    }
+
+    override suspend fun setTranslateRepoDescriptions(enabled: Boolean) {
+      state.value = state.value.copy(translateRepoDescriptions = enabled)
     }
 
     override suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String) = Unit

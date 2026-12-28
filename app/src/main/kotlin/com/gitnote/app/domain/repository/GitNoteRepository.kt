@@ -13,6 +13,8 @@ import com.gitnote.app.core.model.DevicePollResult
 import com.gitnote.app.core.model.HistoryItem
 import com.gitnote.app.core.model.PageResult
 import com.gitnote.app.core.model.Readme
+import com.gitnote.app.core.model.ReadmePreloadProgress
+import com.gitnote.app.core.model.ReadmePreloadSummary
 import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
@@ -62,6 +64,18 @@ interface GitNoteRepository {
   /** 成功展示详情后调用：按设置记录历史，并把已检查更新标记为已读。 */
   suspend fun onDetailOpened(repoId: Long)
 
+  /**
+   * 手动批量预加载 README 并预取正文图片（供设置页按钮调用，不在列表刷新时自动触发）。
+   *
+   * 只选择已缓存、未隐藏且 README 缺失/过期（超过 24 小时或仓库有新推送）的仓库，按
+   * 本地收藏、最近看过、Star 数排序，每次最多 8 个。成功后封面沿用 "refreshReadme" 逻辑更新，
+   * 正文中的非徽章图片交给 Coil 预取。无 README 记为缺失；网络/配额等错误写入 [ReadmePreloadSummary]，
+   * 遇到限流/离线/超时/HTTP 403/429 时提前结束本批。不会自动重试或调用 AI。
+   */
+  suspend fun preloadReadmesAndImages(
+    onProgress: (ReadmePreloadProgress) -> Unit = {},
+  ): AppResult<ReadmePreloadSummary>
+
   // ---- 本地收藏 / 隐藏 / 历史 ----
   fun observeSavedRepos(): Flow<List<RepoCard>>
 
@@ -103,6 +117,9 @@ interface GitNoteRepository {
 
   /** 设置全局默认翻译语言（AI 速览/翻译与本地翻译共用）；仅支持 zh-CN / en。 */
   suspend fun setTranslationTargetLanguage(language: String): AppResult<Unit>
+
+  /** 开关“预翻译仓库描述”：只影响列表卡片是否自动翻译 description；不预生成 README/AI 速览。 */
+  suspend fun setTranslateRepoDescriptions(enabled: Boolean)
 
   suspend fun addRecentSearch(query: String)
 
@@ -177,6 +194,15 @@ interface GitNoteRepository {
    * 缓存命中返回 `cached=true` 且不记录用量；仅真实调用成功、输出非空且占位符完整还原时写入缓存并累计用量。
    */
   suspend fun translateReadmeBlock(repoId: Long, blockHash: String, markdown: String): AppResult<AiResult>
+
+  /**
+   * 只翻译单个仓库的 description（不含仓库名、README、AI 速览），使用当前翻译引擎与全局目标语言。
+   *
+   * AI 模式校验 Key 与 Base URL，真实调用成功后写入 `ai_result_cache`（task_kind=meta_translation）
+   * 并计入 AI 用量；本地模式使用 ML Kit，缓存结果 `billable=false` 且不计用量。缓存命中不重复请求。
+   * 配置变化（引擎/目标语言/模型/端点/Key 是否配置）由调用方按缓存键区分，避免误用旧译文。
+   */
+  suspend fun translateRepoDescription(repoId: Long, description: String): AppResult<AiResult>
 
   // ---- 本地离线翻译语言包（ML Kit） ----
   /** 已下载语言包（App 语言标签集合，如 zh-CN / en）。 */

@@ -3,7 +3,11 @@ package com.gitnote.app.app
 import android.app.Application
 import android.util.Log
 import coil3.SingletonImageLoader
+import coil3.request.ErrorResult
+import coil3.request.ImageRequest
 import com.gitnote.app.BuildConfig
+import com.gitnote.app.core.common.AppError
+import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.common.ReadmeMedia
 import com.gitnote.app.core.network.DynamicProxySelector
 import com.gitnote.app.core.network.NetworkProxyConfig
@@ -121,6 +125,17 @@ class AppContainer(application: Application) {
         loader.diskCache?.clear()
       },
       localTranslationBackend = localTranslationBackend,
+      backgroundScope = appScope,
+      prefetchImage = { url ->
+        val result =
+          SingletonImageLoader.get(appContext)
+            .execute(ImageRequest.Builder(appContext).data(url).build())
+        if (result is ErrorResult) {
+          AppResult.Failure(AppError.Unknown(result.throwable))
+        } else {
+          AppResult.Success(Unit)
+        }
+      },
     )
   }
 

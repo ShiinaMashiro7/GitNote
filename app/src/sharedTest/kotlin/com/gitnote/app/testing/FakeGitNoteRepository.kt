@@ -13,6 +13,8 @@ import com.gitnote.app.core.model.DevicePollResult
 import com.gitnote.app.core.model.HistoryItem
 import com.gitnote.app.core.model.PageResult
 import com.gitnote.app.core.model.Readme
+import com.gitnote.app.core.model.ReadmePreloadProgress
+import com.gitnote.app.core.model.ReadmePreloadSummary
 import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
@@ -55,6 +57,10 @@ open class FakeGitNoteRepository : GitNoteRepository {
 
   override suspend fun refreshReadme(repoId: Long, force: Boolean): AppResult<Readme?> = notStubbed("refreshReadme")
 
+  override suspend fun preloadReadmesAndImages(
+    onProgress: (ReadmePreloadProgress) -> Unit,
+  ): AppResult<ReadmePreloadSummary> = notStubbed("preloadReadmesAndImages")
+
   override suspend fun onDetailOpened(repoId: Long) = notStubbedUnit("onDetailOpened")
 
   override fun observeSavedRepos(): Flow<List<RepoCard>> = emptyFlow()
@@ -87,6 +93,8 @@ open class FakeGitNoteRepository : GitNoteRepository {
     notStubbed("saveNetworkProxy")
 
   override suspend fun setTranslationEngine(engine: TranslationEngine) = notStubbedUnit("setTranslationEngine")
+
+  override suspend fun setTranslateRepoDescriptions(enabled: Boolean) = notStubbedUnit("setTranslateRepoDescriptions")
 
   override suspend fun setTranslationTargetLanguage(language: String): AppResult<Unit> =
     notStubbed("setTranslationTargetLanguage")
@@ -139,6 +147,11 @@ open class FakeGitNoteRepository : GitNoteRepository {
     blockHash: String,
     markdown: String,
   ): AppResult<AiResult> = notStubbed("translateReadmeBlock")
+
+  override suspend fun translateRepoDescription(
+    repoId: Long,
+    description: String,
+  ): AppResult<AiResult> = notStubbed("translateRepoDescription")
 
   override suspend fun localLanguagePackStates(): AppResult<Set<String>> = notStubbed("localLanguagePackStates")
 

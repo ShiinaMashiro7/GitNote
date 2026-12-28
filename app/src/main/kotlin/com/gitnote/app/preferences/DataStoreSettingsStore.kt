@@ -65,6 +65,7 @@ class DataStoreSettingsStore(
     networkProxyEnabled = this[KEY_NETWORK_PROXY_ENABLED] ?: false,
     networkProxyHost = this[KEY_NETWORK_PROXY_HOST] ?: "",
     networkProxyPort = this[KEY_NETWORK_PROXY_PORT] ?: 0,
+    translateRepoDescriptions = this[KEY_TRANSLATE_REPO_DESCRIPTIONS] ?: false,
   )
 
   override suspend fun setOnboardingCompleted(completed: Boolean) {
@@ -89,6 +90,10 @@ class DataStoreSettingsStore(
 
   override suspend fun setTranslationEngine(engine: TranslationEngine) {
     dataStore.edit { prefs -> prefs[KEY_TRANSLATION_ENGINE] = engine.storageValue }
+  }
+
+  override suspend fun setTranslateRepoDescriptions(enabled: Boolean) {
+    dataStore.edit { prefs -> prefs[KEY_TRANSLATE_REPO_DESCRIPTIONS] = enabled }
   }
 
   override suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String) {
@@ -168,6 +173,7 @@ class DataStoreSettingsStore(
     private val KEY_NETWORK_PROXY_ENABLED = booleanPreferencesKey("network_proxy_enabled")
     private val KEY_NETWORK_PROXY_HOST = stringPreferencesKey("network_proxy_host")
     private val KEY_NETWORK_PROXY_PORT = intPreferencesKey("network_proxy_port")
+    private val KEY_TRANSLATE_REPO_DESCRIPTIONS = booleanPreferencesKey("translate_repo_descriptions")
 
     /** 使用默认 DataStore 文件（`files/datastore/gitnote_settings.preferences_pb`）的进程级单例实现。 */
     fun create(

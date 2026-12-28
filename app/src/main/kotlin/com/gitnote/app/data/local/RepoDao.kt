@@ -66,6 +66,24 @@ abstract class RepoDao {
   abstract suspend fun countRepos(): Int
 
   /**
+   * README 预加载候选：未隐藏，且 README 缺失、超过 24 小时或仓库在 README 抓取后有新推送。
+   * 排序优先级：本地收藏 > 最近看过 > Star 数降序；由仓库层再按会话内的“无 README”集合过滤并截取小批。
+   */
+  @Query(
+    "SELECT r.* FROM repo_cache r " +
+      "LEFT JOIN readme_cache rm ON rm.repo_id = r.repo_id " +
+      "LEFT JOIN local_repo_state l ON l.repo_id = r.repo_id " +
+      "LEFT JOIN repo_history h ON h.repo_id = r.repo_id " +
+      "WHERE COALESCE(l.hidden, 0) = 0 AND (" +
+      "rm.repo_id IS NULL OR rm.fetched_at < :staleBefore OR " +
+      "(r.pushed_at IS NOT NULL AND r.pushed_at > rm.fetched_at)) " +
+      "ORDER BY CASE WHEN COALESCE(l.saved, 0) = 1 THEN 0 ELSE 1 END, " +
+      "CASE WHEN h.repo_id IS NOT NULL THEN 0 ELSE 1 END, " +
+      "r.stargazers_count DESC, r.repo_id ASC LIMIT :limit",
+  )
+  abstract suspend fun getReadmePreloadCandidates(staleBefore: Long, limit: Int): List<RepoCacheEntity>
+
+  /**
    * 按 repo_id upsert（先查后 INSERT/UPDATE，不使用 REPLACE，避免触发 README/AI 缓存级联删除）。
    * 若新仓库的 full_name 与另一 repo_id 仅大小写不同，插入会因 NOCASE 唯一约束失败。
    */

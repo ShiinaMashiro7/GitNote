@@ -83,6 +83,12 @@ fun RepoCardView(
     subtitle?.takeIf { it.isNotBlank() }
       ?: repo.description?.takeIf { it.isNotBlank() }
       ?: repo.fullName
+  val translatedDescription =
+    if (subtitle.isNullOrBlank()) {
+      card.translatedDescription?.takeIf { it.isNotBlank() && it != description }
+    } else {
+      null
+    }
   val openLabel = stringResource(R.string.gn_repo_open, displayName)
   val authorLabel = stringResource(R.string.gn_author_open, owner.ifBlank { displayName })
   val bookmarkLabel =
@@ -207,6 +213,17 @@ fun RepoCardView(
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
+        if (translatedDescription != null) {
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = translatedDescription,
+            color = GitNoteMuted,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(

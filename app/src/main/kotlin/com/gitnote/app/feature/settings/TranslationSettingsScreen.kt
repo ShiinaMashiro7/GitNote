@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -65,6 +67,7 @@ fun TranslationSettingsRoute(
     onTargetLanguageChange = viewModel::selectTargetLanguage,
     onDownloadPack = viewModel::downloadLanguagePack,
     onDeletePack = viewModel::deleteLanguagePack,
+    onTranslateDescriptionsChange = viewModel::setTranslateDescriptions,
     modifier = modifier,
   )
 }
@@ -77,6 +80,7 @@ internal fun TranslationSettingsScreen(
   onTargetLanguageChange: (String) -> Unit,
   onDownloadPack: (String) -> Unit,
   onDeletePack: (String) -> Unit,
+  onTranslateDescriptionsChange: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Column(modifier = modifier.fillMaxSize().background(GitNoteSurface)) {
@@ -116,6 +120,14 @@ internal fun TranslationSettingsScreen(
               stringResource(R.string.translation_settings_feedback_downloaded)
             TranslationSettingsFeedback.PackDeleted ->
               stringResource(R.string.translation_settings_feedback_deleted)
+            TranslationSettingsFeedback.TranslateDescriptionsSaved ->
+              stringResource(
+                if (state.translateDescriptions) {
+                  R.string.translation_settings_feedback_descriptions_on
+                } else {
+                  R.string.translation_settings_feedback_descriptions_off
+                },
+              )
             null -> null
           }
         feedback?.let {
@@ -194,6 +206,75 @@ internal fun TranslationSettingsScreen(
         Text(
           text = stringResource(R.string.translation_settings_language_note),
           color = GitNoteMuted,
+          fontSize = 12.5.sp,
+          lineHeight = 19.sp,
+        )
+
+        Spacer(Modifier.height(22.dp))
+        SectionTitle(text = stringResource(R.string.translation_settings_descriptions_heading))
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .background(if (state.translateDescriptions) GitNoteIndigoSoft else GitNoteSoft)
+              .then(
+                if (state.translateDescriptions) {
+                  Modifier.border(1.dp, GitNoteIndigo, RoundedCornerShape(14.dp))
+                } else {
+                  Modifier
+                },
+              )
+              .toggleable(
+                value = state.translateDescriptions,
+                enabled = !state.busy,
+                role = Role.Switch,
+                onValueChange = onTranslateDescriptionsChange,
+              )
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = stringResource(R.string.translation_settings_descriptions_title),
+              color = GitNoteInk,
+              fontSize = 15.sp,
+              lineHeight = 21.sp,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+              text = stringResource(R.string.translation_settings_descriptions_body),
+              color = GitNoteMuted,
+              fontSize = 12.5.sp,
+              lineHeight = 19.sp,
+            )
+          }
+          Spacer(Modifier.width(8.dp))
+          Switch(
+            checked = state.translateDescriptions,
+            onCheckedChange = null,
+            enabled = !state.busy,
+          )
+        }
+        if (state.pending == TranslationSettingsPending.TranslateDescriptions) {
+          PendingRow(text = stringResource(R.string.translation_settings_descriptions_pending))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+          text =
+            stringResource(
+              if (state.engine == TranslationEngine.LOCAL) {
+                R.string.translation_settings_descriptions_local_note
+              } else {
+                R.string.translation_settings_descriptions_ai_note
+              },
+            ),
+          color = if (state.engine == TranslationEngine.AI && !state.keyConfigured) {
+            GitNoteDanger
+          } else {
+            GitNoteMuted
+          },
           fontSize = 12.5.sp,
           lineHeight = 19.sp,
         )
