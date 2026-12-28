@@ -112,6 +112,11 @@ data class AiResult(
   val tokensOut: Int? = null,
   /** 服务商在 usage.cost 中返回的费用（USD）；未返回/不提供计费信息时为 null。 */
   val costUsd: Double? = null,
+  /**
+   * 本次结果是否属于可计费的 AI 调用。本地离线翻译为 false：成功时不弹 AI 用量提示，
+   * 也不累计 Token/费用；默认 true 保持既有 AI 行为与测试兼容。
+   */
+  val billable: Boolean = true,
 )
 
 /** 展示本次 AI 调用花费的用量信息；字段为 null 表示服务商未返回。 */
@@ -136,6 +141,17 @@ enum class AiTask(val dbValue: String) {
   META_TRANSLATION("meta_translation"),
 }
 
+/** README 翻译引擎：AI（远程 LLM）或本地端侧模型。 */
+enum class TranslationEngine(val storageValue: String) {
+  AI("ai"),
+  LOCAL("local");
+
+  companion object {
+    fun fromStorage(value: String?): TranslationEngine =
+      entries.firstOrNull { it.storageValue == value } ?: AI
+  }
+}
+
 data class AppSettings(
   val onboardingCompleted: Boolean = false,
   val recordHistory: Boolean = true,
@@ -152,6 +168,12 @@ data class AppSettings(
   val aiCostReported: Boolean = false,
   /** debug 构建专用：开启后把 AI/翻译失败原因写入 Logcat 并弹出 Toast；release 忽略。 */
   val debugLoggingEnabled: Boolean = false,
+  /** 翻译引擎；默认 AI，保持旧版本升级后的行为不变。 */
+  val translationEngine: TranslationEngine = TranslationEngine.AI,
+  /** App 内 HTTP 代理（仅 OkHttp 的 GitHub/AI/图片请求）；关闭时跟随系统网络设置。 */
+  val networkProxyEnabled: Boolean = false,
+  val networkProxyHost: String = "",
+  val networkProxyPort: Int = 0,
 ) {
   val provider: String
     get() = if (baseUrl.trim().trimEnd('/').lowercase() == "https://api.deepseek.com") "deepseek" else "custom"

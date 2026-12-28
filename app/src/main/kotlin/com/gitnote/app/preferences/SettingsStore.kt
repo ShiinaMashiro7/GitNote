@@ -1,6 +1,7 @@
 package com.gitnote.app.preferences
 
 import com.gitnote.app.core.model.AppSettings
+import com.gitnote.app.core.model.TranslationEngine
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -21,6 +22,12 @@ interface SettingsStore {
 
   /** debug 构建的调试日志开关；持久化保存，供下次启动恢复。release 下不显示入口。 */
   suspend fun setDebugLoggingEnabled(enabled: Boolean)
+
+  /** 保存 App 内 HTTP 代理（host 已 trim；关闭时也保留 host/port，方便再次启用）。 */
+  suspend fun setNetworkProxy(enabled: Boolean, host: String, port: Int)
+
+  /** 切换 README 翻译引擎（AI / 本地）。 */
+  suspend fun setTranslationEngine(engine: TranslationEngine)
 
   /** 一次性保存 AI 配置：baseUrl（去首尾空白与末尾斜杠）、model、targetLanguage。 */
   suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String)

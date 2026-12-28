@@ -10,6 +10,7 @@ import com.gitnote.app.core.common.CacheKeys
 import com.gitnote.app.core.common.TimeProvider
 import com.gitnote.app.core.model.AiTask
 import com.gitnote.app.core.model.AppSettings
+import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.data.local.AiResultCacheEntity
 import com.gitnote.app.data.local.GitNoteDatabase
 import com.gitnote.app.data.local.RepoCacheEntity
@@ -332,6 +333,10 @@ class ReadmeLocalizedFetchTest {
     override suspend fun setRecordHistory(enabled: Boolean) = Unit
 
     override suspend fun setDebugLoggingEnabled(enabled: Boolean) = Unit
+
+    override suspend fun setNetworkProxy(enabled: Boolean, host: String, port: Int) = Unit
+
+    override suspend fun setTranslationEngine(engine: TranslationEngine) = Unit
 
     override suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String) = Unit
 

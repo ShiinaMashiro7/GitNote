@@ -71,7 +71,7 @@
     <string name="ai_settings_key_remove">移除 Key</string>
     <string name="ai_settings_key_removing">移除中…</string>
     <string name="ai_settings_language_label">目标语言</string>
-    <string name="ai_settings_language_support">AI 输出（速览与翻译）使用的目标语言。</string>
+    <string name="ai_settings_language_support">AI 输出（速览与翻译）使用的目标语言，也是翻译设置中的全局默认语言。</string>
     <string name="ai_settings_language_zh">简体中文（zh-CN）</string>
     <string name="ai_settings_language_en">English (en)</string>
     <string name="ai_settings_privacy_title">隐私与数据</string>

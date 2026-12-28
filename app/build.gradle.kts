@@ -24,8 +24,8 @@ android {
     applicationId = "com.gitnote.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 3
-    versionName = "0.3.0"
+    versionCode = 4
+    versionName = "0.4.0"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
   }
@@ -107,6 +107,9 @@ dependencies {
   implementation(libs.commonmark)
   implementation(libs.commonmark.ext.gfm.tables)
   implementation(libs.commonmark.ext.gfm.strikethrough)
+
+  // On-device translation (ML Kit; models are downloaded on demand, not bundled)
+  implementation(libs.mlkit.translate)
 
   // Images
   implementation(libs.coil.compose)

@@ -7,6 +7,7 @@ import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.common.CacheKeys
 import com.gitnote.app.core.common.FeedQueries
 import com.gitnote.app.core.common.ReadmeMedia
+import com.gitnote.app.core.common.runCatchingSuspend
 import com.gitnote.app.core.common.TextUtils
 import com.gitnote.app.core.common.TimeProvider
 import com.gitnote.app.core.model.Account
@@ -25,6 +26,9 @@ import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
 import com.gitnote.app.core.model.SearchSort
+import com.gitnote.app.core.model.TranslationEngine
+import com.gitnote.app.core.model.TranslationLanguages
+import com.gitnote.app.core.network.NetworkProxyRules
 import com.gitnote.app.data.local.AiResultCacheEntity
 import com.gitnote.app.data.local.GitNoteDatabase
 import com.gitnote.app.data.local.GithubAccountEntity
@@ -45,6 +49,9 @@ import com.gitnote.app.data.remote.github.GitHubAuthClient
 import com.gitnote.app.data.remote.github.GitHubClient
 import com.gitnote.app.data.remote.github.GitHubConditional
 import com.gitnote.app.data.remote.github.OAuthPollResult
+import com.gitnote.app.data.translation.LocalMarkdownTranslator
+import com.gitnote.app.data.translation.LocalTranslationBackend
+import com.gitnote.app.data.translation.NoopLocalTranslationBackend
 import com.gitnote.app.domain.repository.GitNoteRepository
 import com.gitnote.app.preferences.SettingsStore
 import com.gitnote.app.security.SecretStore
@@ -84,6 +91,7 @@ class DefaultGitNoteRepository(
   private val databaseBytesProvider: () -> Long = { 0L },
   private val onClearImageCache: suspend () -> Unit = {},
   private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+  private val localTranslationBackend: LocalTranslationBackend = NoopLocalTranslationBackend,
 ) : GitNoteRepository {
 
   private val feedLocks = ConcurrentHashMap<String, Mutex>()
@@ -553,6 +561,34 @@ class DefaultGitNoteRepository(
 
   override suspend fun setDebugLoggingEnabled(enabled: Boolean) {
     safelyUnit { settingsStore.setDebugLoggingEnabled(enabled) }
+  }
+
+  override suspend fun saveNetworkProxy(enabled: Boolean, host: String, port: Int): AppResult<Unit> {
+    val trimmed = host.trim()
+    if (enabled) {
+      NetworkProxyRules.validate(trimmed, port)?.let { return failure(AppError.Validation(it)) }
+    }
+    val storedHost = if (trimmed.length <= 260) trimmed else trimmed.take(260)
+    val storedPort = if (port in 0..65535) port else 0
+    return safely {
+      settingsStore.setNetworkProxy(enabled, storedHost, storedPort)
+      AppResult.Success(Unit)
+    }
+  }
+
+  override suspend fun setTranslationEngine(engine: TranslationEngine) {
+    safelyUnit { settingsStore.setTranslationEngine(engine) }
+  }
+
+  override suspend fun setTranslationTargetLanguage(language: String): AppResult<Unit> {
+    val tag = language.trim()
+    if (!TranslationLanguages.isSupported(tag)) {
+      return failure(AppError.Validation("默认翻译语言仅支持简体中文与英文"))
+    }
+    return safely {
+      settingsStore.setTargetLanguage(tag)
+      AppResult.Success(Unit)
+    }
   }
 
   override suspend fun addRecentSearch(query: String) {
@@ -1200,9 +1236,13 @@ class DefaultGitNoteRepository(
     if (markdown.isBlank()) return failure(AppError.Validation("README 片段为空"))
     return aiLocks.getOrPut(repoId) { Mutex() }.withLock {
       safely {
+        val settings = settingsStore.settings.first()
+        // 本地翻译不需要 AI Key / Base URL；成功后不计 AI 用量、不弹用量提示。
+        if (settings.translationEngine == TranslationEngine.LOCAL) {
+          return@safely translateReadmeBlockLocally(repoId, blockHash, markdown, settings)
+        }
         val apiKey = withContext(ioDispatcher) { secretStore.get(SecretStore.AI_API_KEY) }
         if (apiKey.isNullOrBlank()) return@safely AppResult.Failure(AppError.NoAiKey)
-        val settings = settingsStore.settings.first()
         when (val v = aiClient.validateBaseUrl(settings.baseUrl, allowHttpForTests = false)) {
           is AppResult.Failure -> return@safely v
           is AppResult.Success -> Unit
@@ -1266,6 +1306,141 @@ class DefaultGitNoteRepository(
         }
       }
     }
+  }
+
+  /**
+   * 本地（ML Kit）块翻译：按文本片段翻译并保留 Markdown 结构，缓存键与 AI 引擎完全隔离
+   * （provider=local、model=mlkit-v1、endpoint 固定）。命中缓存或真实翻译都标记 `billable=false`，
+   * 不写 AI 用量；只有实际需要翻译文本时才检查目标语言包，因此已翻译/纯代码片段不要求语言包。
+   */
+  private suspend fun translateReadmeBlockLocally(
+    repoId: Long,
+    blockHash: String,
+    markdown: String,
+    settings: AppSettings,
+  ): AppResult<AiResult> {
+    val target = TranslationLanguages.normalize(settings.targetLanguage)
+    val cacheKey = CacheKeys.readmeBlockCacheKey(
+      repoId = repoId,
+      blockHash = blockHash,
+      targetLanguage = target,
+      provider = LOCAL_PROVIDER,
+      endpointFingerprint = CacheKeys.endpointFingerprint(LOCAL_ENDPOINT),
+      model = LOCAL_MODEL_NAME,
+      promptVersion = LOCAL_PROMPT_VERSION,
+      preprocessVersion = LOCAL_PREPROCESS_VERSION,
+    )
+    val cached = aiCacheDao.findAndTouch(cacheKey, timeProvider.now())
+    if (cached != null) {
+      return AppResult.Success(
+        AiResult(cached.outputText, cached = true, billable = false),
+      )
+    }
+
+    var packCheck: AppResult<Unit>? = null
+    val translator = LocalMarkdownTranslator { text, source, targetLanguage ->
+      val check: AppResult<Unit> =
+        packCheck ?: run {
+          // 英文为内置模型；当前支持 en↔zh，因此真正需要下载的是非内置的中文模型。
+          // 翻译方向可能以英文为目标（zh→en）或以中文为目标（en→zh），两种都需要简体中文包。
+          val requiredPack =
+            when {
+              TranslationLanguages.needsDownload(source) -> source
+              TranslationLanguages.needsDownload(targetLanguage) -> targetLanguage
+              else -> null
+            }
+          val computed: AppResult<Unit> =
+            when {
+              requiredPack == null -> AppResult.Success(Unit)
+              else ->
+                when (val packs = localTranslationBackend.downloadedLanguages()) {
+                  is AppResult.Failure -> packs
+                  is AppResult.Success ->
+                    if (requiredPack in packs.value) {
+                      AppResult.Success(Unit)
+                    } else {
+                      AppResult.Failure(AppError.Validation("本地语言包未下载，请先在“翻译设置”中下载简体中文语言包"))
+                    }
+                }
+            }
+          packCheck = computed
+          computed
+        }
+      when (check) {
+        is AppResult.Failure -> check
+        is AppResult.Success -> localTranslationBackend.translate(text, source, targetLanguage)
+      }
+    }
+    val result = translator.translate(markdown.trim(), target)
+    return when (result) {
+      is AppResult.Failure -> result
+      is AppResult.Success -> {
+        val output = result.value.trim()
+        if (output.isEmpty()) {
+          AppResult.Failure(AppError.Validation("本地翻译返回内容为空"))
+        } else {
+          val now = timeProvider.now()
+          val entity =
+            AiResultCacheEntity(
+              cacheKey = cacheKey,
+              repoId = repoId,
+              taskKind = StorageDefaults.AI_TASK_TRANSLATION_BLOCK,
+              readmeSha = null,
+              sourceSha = blockHash,
+              targetLang = target,
+              provider = LOCAL_PROVIDER,
+              endpointFingerprint = CacheKeys.endpointFingerprint(LOCAL_ENDPOINT),
+              model = LOCAL_MODEL_NAME,
+              promptVersion = LOCAL_PROMPT_VERSION,
+              preprocessVersion = LOCAL_PREPROCESS_VERSION,
+              outputText = output,
+              tokensIn = null,
+              tokensOut = null,
+              createdAt = now,
+              lastUsedAt = now,
+            )
+          // 缓存只是加速：写缓存/裁剪失败（如极端约束问题）不应让用户丢掉本次译文。
+          runCatchingSuspend {
+            withContext(ioDispatcher) {
+              aiCacheDao.insert(entity)
+              maintenanceDao.trimAiCache()
+            }
+          }
+          AppResult.Success(AiResult(output, cached = false, billable = false))
+        }
+      }
+    }
+  }
+
+  override suspend fun localLanguagePackStates(): AppResult<Set<String>> =
+    safely {
+      when (val result = localTranslationBackend.downloadedLanguages()) {
+        is AppResult.Failure -> result
+        is AppResult.Success ->
+          AppResult.Success(result.value.filterTo(LinkedHashSet()) { TranslationLanguages.isSupported(it) })
+      }
+    }
+
+  override suspend fun downloadLocalLanguagePack(language: String): AppResult<Unit> {
+    val tag = language.trim()
+    if (!TranslationLanguages.isSupported(tag)) {
+      return failure(AppError.Validation("本地翻译目前仅支持简体中文与英文"))
+    }
+    if (TranslationLanguages.isBuiltIn(tag)) {
+      return failure(AppError.Validation("英语是 ML Kit 内置模型，无需下载或删除"))
+    }
+    return safely { localTranslationBackend.download(tag) }
+  }
+
+  override suspend fun deleteLocalLanguagePack(language: String): AppResult<Unit> {
+    val tag = language.trim()
+    if (!TranslationLanguages.isSupported(tag)) {
+      return failure(AppError.Validation("本地翻译目前仅支持简体中文与英文"))
+    }
+    if (TranslationLanguages.isBuiltIn(tag)) {
+      return failure(AppError.Validation("英语是 ML Kit 内置模型，无需下载或删除"))
+    }
+    return safely { localTranslationBackend.delete(tag) }
   }
 
   /**
@@ -1577,5 +1752,10 @@ class DefaultGitNoteRepository(
   companion object {
     private const val MAX_STARRED_PAGES = 100
     private const val MAX_AI_INPUT_CHARS = 80_000
+    private const val LOCAL_PROVIDER = "local"
+    private const val LOCAL_MODEL_NAME = "mlkit-v1"
+    private const val LOCAL_ENDPOINT = "local://mlkit-translate"
+    private const val LOCAL_PROMPT_VERSION = 1
+    private const val LOCAL_PREPROCESS_VERSION = 1
   }
 }

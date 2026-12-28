@@ -5,21 +5,27 @@ import android.util.Log
 import coil3.SingletonImageLoader
 import com.gitnote.app.BuildConfig
 import com.gitnote.app.core.common.ReadmeMedia
+import com.gitnote.app.core.network.DynamicProxySelector
+import com.gitnote.app.core.network.NetworkProxyConfig
 import com.gitnote.app.data.local.GitNoteDatabase
 import com.gitnote.app.data.remote.ai.AiClient
 import com.gitnote.app.data.remote.github.GitHubAuthClient
 import com.gitnote.app.data.remote.github.GitHubClient
 import com.gitnote.app.data.remote.github.TokenProvider
 import com.gitnote.app.data.repository.DefaultGitNoteRepository
+import com.gitnote.app.data.translation.MlKitLocalTranslationBackend
 import com.gitnote.app.domain.repository.DemoDataActions
 import com.gitnote.app.preferences.DataStoreSettingsStore
 import com.gitnote.app.preferences.SettingsStore
 import com.gitnote.app.security.AndroidKeystoreSecretStore
 import com.gitnote.app.security.SecretStore
+import java.net.ProxySelector
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -31,9 +37,19 @@ class AppContainer(application: Application) {
   private val appContext: android.content.Context = application.applicationContext
   private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+  /** 最近一次从 DataStore 观察到的代理配置；由 [DynamicProxySelector] 在每次选路时读取。 */
+  @Volatile private var networkProxyConfig: NetworkProxyConfig = NetworkProxyConfig()
+
   /** 共用 OkHttp：GitHub、AI 与图片加载各走自己的调用链，但共享连接池/超时配置。 */
   val okHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
+      // App 内代理：启用时走配置的 HTTP 代理；关闭时回退系统 ProxySelector（保持原行为）。
+      .proxySelector(
+        DynamicProxySelector(
+          configProvider = { networkProxyConfig },
+          fallback = ProxySelector.getDefault(),
+        ),
+      )
       .connectTimeout(15, TimeUnit.SECONDS)
       .readTimeout(30, TimeUnit.SECONDS)
       .writeTimeout(30, TimeUnit.SECONDS)
@@ -86,6 +102,9 @@ class AppContainer(application: Application) {
 
   val aiClient: AiClient by lazy { AiClient(okHttpClient) }
 
+  /** ML Kit 端侧翻译：语言包由 Google Play 服务下载，不走上面的 OkHttp 代理。 */
+  private val localTranslationBackend by lazy { MlKitLocalTranslationBackend() }
+
   val repository: DefaultGitNoteRepository by lazy {
     DefaultGitNoteRepository(
       db = database,
@@ -101,6 +120,7 @@ class AppContainer(application: Application) {
         loader.memoryCache?.clear()
         loader.diskCache?.clear()
       },
+      localTranslationBackend = localTranslationBackend,
     )
   }
 
@@ -113,6 +133,15 @@ class AppContainer(application: Application) {
     appScope.launch {
       runCatching { repository.ensureInitialized() }
         .onFailure { Log.w(TAG, "repository init failed: ${it.javaClass.simpleName}") }
+    }
+    // 监听代理设置并更新动态 ProxySelector；首次加载前仍跟随系统网络。
+    appScope.launch {
+      runCatching {
+        settingsStore.settings
+          .map { NetworkProxyConfig(it.networkProxyEnabled, it.networkProxyHost, it.networkProxyPort) }
+          .distinctUntilChanged()
+          .collect { networkProxyConfig = it }
+      }.onFailure { Log.w(TAG, "proxy settings observer failed: ${it.javaClass.simpleName}") }
     }
   }
 

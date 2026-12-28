@@ -48,6 +48,8 @@ import com.gitnote.app.feature.hot.HotRoute
 import com.gitnote.app.feature.library.LibraryRoute
 import com.gitnote.app.feature.onboarding.OnboardingScreen
 import com.gitnote.app.feature.profile.ProfileRoute
+import com.gitnote.app.feature.settings.NetworkSettingsRoute
+import com.gitnote.app.feature.settings.TranslationSettingsRoute
 import com.gitnote.app.feature.search.SearchRoute
 import kotlinx.coroutines.launch
 
@@ -149,6 +151,12 @@ private fun MainShell(
     aiRepoId = null
     navController.navigate(AiSettings) { launchSingleTop = true }
   }
+  val openNetworkSettings: () -> Unit = {
+    navController.navigate(NetworkSettings) { launchSingleTop = true }
+  }
+  val openTranslationSettings: () -> Unit = {
+    navController.navigate(TranslationSettings) { launchSingleTop = true }
+  }
   val openExternal: (String) -> Unit = { url ->
     if (url.startsWith("https://")) {
       runCatching { uriHandler.openUri(url) }
@@ -225,6 +233,8 @@ private fun MainShell(
           onOpenHistory = { navController.navigate(History) { launchSingleTop = true } },
           onOpenHidden = { navController.navigate(HiddenRepos) { launchSingleTop = true } },
           onOpenAiSettings = openAiSettings,
+          onOpenNetworkSettings = openNetworkSettings,
+          onOpenTranslationSettings = openTranslationSettings,
           onOpenGitHubAuth = openAuth,
           onOpenLibrary = { navigateTab(MainTab.LIBRARY) },
         )
@@ -278,6 +288,18 @@ private fun MainShell(
       }
       composable<AiSettings> {
         AiSettingsRoute(
+          repository = repository,
+          onBack = { navController.popBackStack() },
+        )
+      }
+      composable<NetworkSettings> {
+        NetworkSettingsRoute(
+          repository = repository,
+          onBack = { navController.popBackStack() },
+        )
+      }
+      composable<TranslationSettings> {
+        TranslationSettingsRoute(
           repository = repository,
           onBack = { navController.popBackStack() },
         )

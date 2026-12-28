@@ -515,6 +515,22 @@ class DetailViewModelTest {
   }
 
   @Test
+  fun translation_localNonBillableBlockNeverShowsUsageNotice() {
+    val (fake, viewModel) =
+      translationSetup(
+        AppResult.Success(AiResult("本地译文", cached = false, billable = false)),
+      )
+    viewModel.setShowTranslation(true)
+    viewModel.onTranslationBlockVisible("block-1", "# 一\n\n正文")
+
+    assertEquals(1, fake.translateBlockCalls.size)
+    val block = viewModel.uiState.value.blockTranslations.getValue("block-1")
+    assertEquals(BlockTranslationStatus.SUCCESS, block.status)
+    assertEquals("本地译文", block.text)
+    assertNull(viewModel.uiState.value.aiUsageNotice)
+  }
+
+  @Test
   fun translation_failureAllowsOnlyExplicitRetry_andBlankOutputIsError() {
     val (failFake, failViewModel) =
       translationSetup(AppResult.Failure(AppError.NoAiKey))

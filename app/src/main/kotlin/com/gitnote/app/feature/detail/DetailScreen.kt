@@ -942,7 +942,12 @@ private fun detailErrorMessage(error: AppError?): String =
     is AppError.Http -> stringResource(R.string.detail_error_http, error.code)
     AppError.Cancelled -> stringResource(R.string.detail_error_generic)
     AppError.NotConfigured -> stringResource(R.string.detail_error_generic)
-    is AppError.Validation -> stringResource(R.string.detail_error_generic)
+    is AppError.Validation ->
+      if (error.reason.isBlank()) {
+        stringResource(R.string.detail_error_generic)
+      } else {
+        stringResource(R.string.detail_error_validation, error.reason)
+      }
     is AppError.Unknown -> stringResource(R.string.detail_error_generic)
     null -> stringResource(R.string.detail_error_generic)
   }

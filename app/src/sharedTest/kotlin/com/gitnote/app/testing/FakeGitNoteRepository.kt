@@ -17,6 +17,7 @@ import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
 import com.gitnote.app.core.model.SearchSort
+import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.domain.repository.GitNoteRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -82,6 +83,14 @@ open class FakeGitNoteRepository : GitNoteRepository {
 
   override suspend fun setDebugLoggingEnabled(enabled: Boolean) = notStubbedUnit("setDebugLoggingEnabled")
 
+  override suspend fun saveNetworkProxy(enabled: Boolean, host: String, port: Int): AppResult<Unit> =
+    notStubbed("saveNetworkProxy")
+
+  override suspend fun setTranslationEngine(engine: TranslationEngine) = notStubbedUnit("setTranslationEngine")
+
+  override suspend fun setTranslationTargetLanguage(language: String): AppResult<Unit> =
+    notStubbed("setTranslationTargetLanguage")
+
   override suspend fun addRecentSearch(query: String) = notStubbedUnit("addRecentSearch")
 
   override suspend fun clearRecentSearches() = notStubbedUnit("clearRecentSearches")
@@ -130,6 +139,14 @@ open class FakeGitNoteRepository : GitNoteRepository {
     blockHash: String,
     markdown: String,
   ): AppResult<AiResult> = notStubbed("translateReadmeBlock")
+
+  override suspend fun localLanguagePackStates(): AppResult<Set<String>> = notStubbed("localLanguagePackStates")
+
+  override suspend fun downloadLocalLanguagePack(language: String): AppResult<Unit> =
+    notStubbed("downloadLocalLanguagePack")
+
+  override suspend fun deleteLocalLanguagePack(language: String): AppResult<Unit> =
+    notStubbed("deleteLocalLanguagePack")
 
   override suspend fun clearCaches(): AppResult<Unit> = notStubbed("clearCaches")
 

@@ -1,8 +1,8 @@
 # GitNote
 
-面向个人使用的 Android GitHub 项目发现应用：双列信息流发现开源项目、看 README、按需用 AI 生成速览/翻译、留在本机收藏，并可连接自己的 GitHub 账号给项目加 Star。
+面向个人使用的 Android GitHub 项目发现应用：双列信息流发现开源项目、看 README、按需用 AI 生成速览、可选 AI 或本地离线翻译，留在本机收藏，并可连接自己的 GitHub 账号给项目加 Star。
 
-当前实现对应 **0.3**（`versionName 0.3.0`，`versionCode 3`）；界面以 V2 设计稿为准，产品规则和数据模型来自 V1 产品简报与本地数据库设计。
+当前实现对应 **0.4**（`versionName 0.4.0`，`versionCode 4`）；界面以 V2 设计稿为准，产品规则和数据模型来自 V1 产品简报与本地数据库设计。
 
 ## 文档
 
@@ -22,6 +22,7 @@
 - DataStore Preferences 1.3.0；GitHub Token 与 AI Key 使用 Android Keystore AES-GCM 加密保存，不入库。
 - OkHttp 4.12.0 + kotlinx.serialization JSON；无 Retrofit。
 - Coil 3.4.0（含 network-okhttp、svg）；CommonMark 0.33.0 解析 README，渲染全部在 Compose 中完成，不使用 WebView。
+- Google ML Kit Translate 17.0.3（端侧翻译；语言包按需动态下载，不随 APK 打包）。
 - 手写 `AppContainer` 依赖注入（不引入 Hilt）；不引入 Paging、WorkManager。
 - 公开 GitHub 接口匿名可读；Star/私有账号信息需要自己的 GitHub OAuth App（Device Flow，只申请 `public_repo`）。
 
@@ -69,6 +70,10 @@ systemProp.https.proxyPort=...
 
 3. 重新构建后，在欢迎页/“我的”点“连接 GitHub”。未配置 Client ID 时应用会明确提示，不会伪造登录状态。只申请 `public_repo` scope，不申请 `repo`，也不内置 Client Secret。
 
+## 网络设置（App 内 HTTP 代理）
+
+在“我的 → 网络设置”可开启 App 内代理并填写主机与端口（仅支持无认证的 HTTP/HTTPS 代理）。保存后立即对 App 的共享 OkHttp 生效：GitHub REST / Device Flow、AI 请求以及 Coil 图片请求；关闭时跟随系统网络设置。该设置不修改系统代理，也不代理本地翻译语言包下载（由 Google Play 服务 / 系统 DownloadManager 处理）。主机只填域名或 IPv4/IPv6，不含协议与路径；端口范围为 1–65535。设置持久化，App 启动后由 `DynamicProxySelector` 读取最新配置，无需重启。
+
 ## AI（BYOK）
 
 在“我的 → AI 服务”填写 Base URL（默认 `https://api.deepseek.com`，必须 HTTPS）、模型名（默认 `deepseek-chat`）与自己的 API Key。Key 只在 Android Keystore 保护的本地存储中加密保存，界面只显示掩码，可移除；AI 只在用户显式点击生成时调用，不自动发送 README，也没有内置免费额度；打开 AI 速览时若 README 尚未加载，会先补拉一次 README，再检查缓存或生成。
@@ -79,6 +84,28 @@ systemProp.https.proxyPort=...
 
 Debug 构建在“我的 → 偏好设置”提供“调试日志”开关：开启后，AI 速览或分块翻译失败会弹出包含失败原因的 Toast，并同时写入 Logcat（标签 `GitNoteDebug`）；翻译成功等普通信息只写 Logcat。开关会持久保存，下次启动仍生效；release 构建不显示入口，也不会输出这些日志。
 
+
+选择“本地翻译”时不会显示 AI 用量提示，本地结果也不累计 Token/费用，不计入“AI 累计用量”。
+
+## 翻译引擎与离线语言包
+
+“我的 → 翻译设置”提供：
+
+- **AI 翻译**（默认）：沿用现有 AI 服务配置，质量更高，但需要网络与 API Key，可能较慢并产生费用。
+- **本地翻译**：使用 Google ML Kit 端侧翻译（`com.google.mlkit:translate` 17.0.3），下载语言包后可在离线状态翻译；目前只支持英文与简体中文互译，适合快速浏览 README，不能替代 AI 的复杂语境与术语能力。本地翻译不需要 AI Key；结果标记为不可计费，不弹用量提示、不累计 AI 用量。本地块缓存使用独立的 `provider=local` / `model=mlkit-v1` 缓存空间，与 AI 缓存互不覆盖。
+
+“默认翻译语言”是全局设置（简体中文 `zh-CN` / English `en`），AI 速览、AI 翻译与本地翻译共用；它也是 AI 设置页里的“目标语言”（同一项设置，两处修改等价）。本地翻译当前只支持英文与简体中文互译。
+
+在“翻译设置 → 离线语言包”可查看、下载、删除简体中文语言包。按 ML Kit 官方说明：
+
+- **英文是内置模型**，无需下载、也不能删除；界面显示“内置，无需下载”。
+- **简体中文语言包**由 Google Play 服务按需下载，约 30 MB，模型保存在应用专属存储，卸载应用时移除；下载后无需联网即可翻译。翻译到中文或从中文翻译时使用该模型。
+- 语言包下载由 Google Play 服务 / 系统 DownloadManager 处理，**不经过 App 内的 HTTP 代理设置**；设备缺少 Google Play 服务或无法访问 Google 模型服务时，语言包下载与本地翻译不可用。
+- 下载超时/失败后界面会恢复并允许重试（实现为 120 秒超时，超时后再检查是否已落盘），不会无限停在“下载中”。
+- 需遵守 Google ML Kit / Cloud Translation 的归属要求；界面展示“本地翻译使用 Google ML Kit，译文由 Google 提供”。
+
+本地翻译不把整段 Markdown 交给 NMT：`LocalMarkdownTranslator` 逐行/逐片段处理。围栏代码、缩进代码、HTML 注释与原始块保持原文；行内代码、图片、链接目标、HTML 标签、URL、HTML 实体等作为结构屏障，只翻译自然语言文本片段，再按原结构拼回；支持标题、列表、引用、表格单元格、链接文字与常见行内强调。长文本按句/空白分批（约 1500 字符）送入 ML Kit；目标语言已包含中文的文本会跳过，日语等其他文字脚本会明确提示不支持。仅在实际需要翻译文本时才检查语言包，因此纯代码/已为目标语言的片段不需要语言包。
+
 ## README 展示与封面
 
 - 详情页 README 由原生 Compose 渲染（CommonMark + GFM 表格/删除线），并用纯 Kotlin 预处理器支持常见 README HTML：`<p>`/`<div>`/`<center>`、`<h1>`–`<h6>`、`<a>`、`<img>`、`<picture>`、`<details>`/`<summary>`、`<br>`、`<b>`/`<strong>`、`<i>`/`<em>`、`<code>`/`<pre>`、列表、表格、引用、`<hr>` 等；`<script>`/`<style>`/`<svg>`/`<iframe>` 等整段丢弃，不执行脚本、不使用 WebView。居中/宽度/颜色等排版属性会简化为常规文本流，HTML 只做语义降级。
@@ -86,7 +113,7 @@ Debug 构建在“我的 → 偏好设置”提供“调试日志”开关：开
 - 仓库封面：README 加载并写入缓存时，优先使用其中第一张**非徽章**图片更新封面——Markdown `![]()` 或 HTML `<img>` 按出现顺序提取，相对路径自动解析，代码块/行内代码内的图片不计入；`shields.io`、badgen、codecov、GitHub workflow 等徽章会跳过。列表不会后台预取 README，因此尚未打开过的仓库卡片先显示渐变 + 首字母占位；打开详情加载 README 后，封面会随缓存更新。README 没有可用图片时保持原逻辑（`coverUrl` 为空则用渐变 + 首字母兜底）。
 - 中文 README 优先：获取 README 时先读取仓库根目录文件列表，优先选择简体中文版（`README.zh-CN.md`、`README_CN.md`、`README_zh.md`、`README_zh-CN.md` 等），其次繁体中文版（`README.zh-TW.md`、`README_zh-Hant.md` 等），最后才是默认 README（`README.md` 等）；`README.ja.md` 等非中文语言变体忽略。根目录没有可识别 README 时回退 GitHub `/readme` 接口，保留 `.github/`、`docs/` 等位置；仅根目录中的中文 README 会被自动识别。
 - README 按需加载：列表只取仓库元数据，不后台预取 README；进入详情时调用 `refreshReadme`（无缓存、超过 24 小时或仓库有更新时抓取），正文写入 `readme_cache`（最多 300,000 字符 / 512 KiB），不保存 README 的原始 URL（图片地址在渲染时由 `owner/repo/branch` 解析）。点击 AI 速览时若 README 尚未加载，会先自动补拉一次再检查缓存或生成；确实没有 README 时才提示无可用 README。
-- 译文按章节懒翻译：切到“译文”后不整篇请求，只对滑入可见/预取范围的分块逐块调用 AI；已译分块按内容 hash 缓存，未译/翻译中/失败时继续显示原文；失败块只有点击“重试本段”才重新请求；代码块、行内代码与链接地址通过占位符保护保持原文；超长章节只在结构之外的空行拆分（目标上限约 6000 字，单个不可拆块可超过）。README 换版时页面上的旧译文状态清空并取消在途块请求，内容未变的块可复用磁盘缓存。
+- 译文按章节懒翻译：切到“译文”后不整篇请求，只对滑入可见/预取范围的分块逐块调用当前引擎（AI 或本地）；已译分块按内容 hash 与引擎/模型/provider 等维度缓存，未译/翻译中/失败时继续显示原文；失败块只有点击“重试本段”才重新请求。AI 引擎通过占位符保护代码块、行内代码与链接地址；本地引擎只把自然语言片段交给 NMT，Markdown/HTML 结构与其余内容按原样保留（详见上节）；超长章节只在结构之外的空行拆分（目标上限约 6000 字，单个不可拆块可超过）。README 换版时页面上的旧译文状态清空并取消在途块请求，内容未变的块可复用磁盘缓存。
 - 图片预加载：列表加载后用 Coil 预取封面和作者头像（`https://github.com/{login}.png`，重定向到 GitHub 头像服务）；详情页作者头像使用同一地址，列表里的作者页与作者搜索结果也会预取已显示的头像。
 
 ## 收藏与更新提醒
@@ -105,6 +132,7 @@ Debug 构建在“我的 → 偏好设置”提供“调试日志”开关：开
 - 真实数据来自 GitHub；打开过的信息流、仓库、README 与成功生成的 AI 结果会缓存到 Room，离线时继续显示最近缓存，并标注缓存/离线状态。
 - 清理缓存不会删除本地收藏、隐藏、历史、Star 状态与设置；清除个人数据会删除本地用户数据、设置、凭证和图片缓存。
 - **Release 构建不内置虚构业务数据。** Debug 构建在“我的”里提供“载入演示数据/清除演示数据”入口，使用 V2 原型的 14 个样例项目，便于无网络/无凭据时查看全部界面状态。
+- 本地翻译的语言包保存在应用专属存储，清除缓存不会删除语言包；清理缓存会清除本地/AI 译文缓存，但保留语言包与设置。卸载应用会移除语言包。
 
 ## 数据与隐私
 
@@ -112,4 +140,6 @@ Debug 构建在“我的 → 偏好设置”提供“调试日志”开关：开
 - 本地数据表与约束见数据库设计；清理缓存与个人数据的边界由测试守护。
 - Token/Key、README 原文与 Prompt 不写入日志；AI 输出只作为文本渲染，不执行其中任何内容，也不能触发 Star 等写操作。
 - README 图片由 jsDelivr（`cdn.jsdelivr.net`）第三方 CDN 提供；应用只向该 CDN 发起图片 GET 请求，不发送 Key、Token 或本地数据。
+- 本地翻译在设备上完成，不上传 README 文本；仅下载语言包时与 Google Play 服务 / Google 模型分发服务通信。使用 AI 翻译时，README 文本按 AI 既有规则发送给用户配置的服务商。
+- 网络设置里的代理主机/端口作为普通设置项保存在本机，仅用于本 App 的 OkHttp 请求；不支持代理认证，不影响系统代理。
 - 当前版本不提供跨设备同步、自建后端、Git 客户端操作、Issue/PR/Follow、多账号或后台轮询。

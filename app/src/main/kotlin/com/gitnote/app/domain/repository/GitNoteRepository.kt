@@ -17,6 +17,7 @@ import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
 import com.gitnote.app.core.model.SearchSort
+import com.gitnote.app.core.model.TranslationEngine
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -94,6 +95,15 @@ interface GitNoteRepository {
   /** 仅 debug 构建生效的调试日志开关；设置持久化，release 下不会输出。 */
   suspend fun setDebugLoggingEnabled(enabled: Boolean)
 
+  /** 保存 App 内 HTTP 代理；启用时校验主机与端口，关闭时始终允许保存以便直接停用。 */
+  suspend fun saveNetworkProxy(enabled: Boolean, host: String, port: Int): AppResult<Unit>
+
+  /** 切换 README 翻译引擎（AI / 本地）；只影响后续翻译请求，已缓存译文不删除。 */
+  suspend fun setTranslationEngine(engine: TranslationEngine)
+
+  /** 设置全局默认翻译语言（AI 速览/翻译与本地翻译共用）；仅支持 zh-CN / en。 */
+  suspend fun setTranslationTargetLanguage(language: String): AppResult<Unit>
+
   suspend fun addRecentSearch(query: String)
 
   suspend fun clearRecentSearches()
@@ -167,6 +177,16 @@ interface GitNoteRepository {
    * 缓存命中返回 `cached=true` 且不记录用量；仅真实调用成功、输出非空且占位符完整还原时写入缓存并累计用量。
    */
   suspend fun translateReadmeBlock(repoId: Long, blockHash: String, markdown: String): AppResult<AiResult>
+
+  // ---- 本地离线翻译语言包（ML Kit） ----
+  /** 已下载语言包（App 语言标签集合，如 zh-CN / en）。 */
+  suspend fun localLanguagePackStates(): AppResult<Set<String>>
+
+  /** 下载语言包；用户主动触发，不强制 Wi-Fi。下载由 Google Play 服务处理，不走 App 的 HTTP 代理。 */
+  suspend fun downloadLocalLanguagePack(language: String): AppResult<Unit>
+
+  /** 删除语言包；已缓存的译文不删除。 */
+  suspend fun deleteLocalLanguagePack(language: String): AppResult<Unit>
 
   // ---- 缓存 / 个人数据 ----
   suspend fun clearCaches(): AppResult<Unit>

@@ -73,6 +73,8 @@ import com.gitnote.app.core.designsystem.theme.GitNoteSoft
 import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 import com.gitnote.app.core.model.Account
 import com.gitnote.app.core.model.AppSettings
+import com.gitnote.app.core.model.TranslationEngine
+import com.gitnote.app.core.model.TranslationLanguages
 import com.gitnote.app.domain.repository.DemoDataActions
 import com.gitnote.app.domain.repository.GitNoteRepository
 import java.util.Locale
@@ -90,6 +92,8 @@ fun ProfileRoute(
   onOpenHistory: () -> Unit,
   onOpenHidden: () -> Unit,
   onOpenAiSettings: () -> Unit,
+  onOpenNetworkSettings: () -> Unit,
+  onOpenTranslationSettings: () -> Unit,
   onOpenGitHubAuth: () -> Unit,
   onOpenLibrary: () -> Unit,
   modifier: Modifier = Modifier,
@@ -106,6 +110,8 @@ fun ProfileRoute(
     onOpenHidden = onOpenHidden,
     onOpenStar = onOpenLibrary,
     onOpenAiSettings = onOpenAiSettings,
+    onOpenNetworkSettings = onOpenNetworkSettings,
+    onOpenTranslationSettings = onOpenTranslationSettings,
     onRecordHistoryChange = viewModel::setRecordHistory,
     onDebugLoggingChange = viewModel::setDebugLoggingEnabled,
     debugLogAvailable = BuildConfig.DEBUG,
@@ -132,6 +138,8 @@ internal fun ProfileScreen(
   onOpenHidden: () -> Unit,
   onOpenStar: () -> Unit,
   onOpenAiSettings: () -> Unit,
+  onOpenNetworkSettings: () -> Unit,
+  onOpenTranslationSettings: () -> Unit,
   onRecordHistoryChange: (Boolean) -> Unit,
   onDebugLoggingChange: (Boolean) -> Unit,
   debugLogAvailable: Boolean,
@@ -200,6 +208,33 @@ internal fun ProfileScreen(
 
       SectionGap()
       ProfileSection(title = stringResource(R.string.profile_section_preferences)) {
+        val networkHint =
+          if (state.settings.networkProxyEnabled && state.settings.networkProxyHost.isNotBlank()) {
+            stringResource(
+              R.string.profile_hint_network_proxy_on,
+              state.settings.networkProxyHost,
+              state.settings.networkProxyPort,
+            )
+          } else {
+            stringResource(R.string.profile_hint_network_proxy_off)
+          }
+        val translationLanguageLabel =
+          stringResource(
+            if (state.settings.targetLanguage == TranslationLanguages.EN) {
+              R.string.translation_settings_language_en
+            } else {
+              R.string.translation_settings_language_zh
+            },
+          )
+        val translationHint =
+          stringResource(
+            if (state.settings.translationEngine == TranslationEngine.LOCAL) {
+              R.string.profile_hint_translation_local
+            } else {
+              R.string.profile_hint_translation_ai
+            },
+            translationLanguageLabel,
+          )
         val aiHint =
           if (state.settings.keyConfigured && state.settings.model.isNotBlank()) {
             state.settings.model
@@ -211,6 +246,20 @@ internal fun ProfileScreen(
           title = stringResource(R.string.profile_row_ai),
           hint = aiHint,
           onClick = onOpenAiSettings,
+          showDivider = true,
+        )
+        ProfileRow(
+          icon = GitNoteIcons.Wifi,
+          title = stringResource(R.string.profile_row_network_settings),
+          hint = networkHint,
+          onClick = onOpenNetworkSettings,
+          showDivider = true,
+        )
+        ProfileRow(
+          icon = GitNoteIcons.Globe,
+          title = stringResource(R.string.profile_row_translation_settings),
+          hint = translationHint,
+          onClick = onOpenTranslationSettings,
           showDivider = true,
         )
         val toggleEnabled = !state.historyTogglePending && !anyBusy

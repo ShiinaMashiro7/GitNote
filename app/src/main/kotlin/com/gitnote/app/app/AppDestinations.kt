@@ -39,4 +39,10 @@ data object HiddenRepos
 data object AiSettings
 
 @Serializable
+data object NetworkSettings
+
+@Serializable
+data object TranslationSettings
+
+@Serializable
 data object GitHubAuth

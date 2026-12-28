@@ -6,11 +6,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.gitnote.app.core.common.CacheKeys
 import com.gitnote.app.core.model.AppSettings
+import com.gitnote.app.core.model.TranslationEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -59,6 +61,10 @@ class DataStoreSettingsStore(
     aiTotalCostMicros = this[KEY_AI_TOTAL_COST_MICROS] ?: 0L,
     aiCostReported = this[KEY_AI_COST_REPORTED] ?: false,
     debugLoggingEnabled = this[KEY_DEBUG_LOGGING_ENABLED] ?: false,
+    translationEngine = TranslationEngine.fromStorage(this[KEY_TRANSLATION_ENGINE]),
+    networkProxyEnabled = this[KEY_NETWORK_PROXY_ENABLED] ?: false,
+    networkProxyHost = this[KEY_NETWORK_PROXY_HOST] ?: "",
+    networkProxyPort = this[KEY_NETWORK_PROXY_PORT] ?: 0,
   )
 
   override suspend fun setOnboardingCompleted(completed: Boolean) {
@@ -71,6 +77,18 @@ class DataStoreSettingsStore(
 
   override suspend fun setDebugLoggingEnabled(enabled: Boolean) {
     dataStore.edit { prefs -> prefs[KEY_DEBUG_LOGGING_ENABLED] = enabled }
+  }
+
+  override suspend fun setNetworkProxy(enabled: Boolean, host: String, port: Int) {
+    dataStore.edit { prefs ->
+      prefs[KEY_NETWORK_PROXY_ENABLED] = enabled
+      prefs[KEY_NETWORK_PROXY_HOST] = host.trim()
+      prefs[KEY_NETWORK_PROXY_PORT] = port
+    }
+  }
+
+  override suspend fun setTranslationEngine(engine: TranslationEngine) {
+    dataStore.edit { prefs -> prefs[KEY_TRANSLATION_ENGINE] = engine.storageValue }
   }
 
   override suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String) {
@@ -146,6 +164,10 @@ class DataStoreSettingsStore(
     private val KEY_AI_TOTAL_COST_MICROS = longPreferencesKey("ai_total_cost_micros")
     private val KEY_AI_COST_REPORTED = booleanPreferencesKey("ai_cost_reported")
     private val KEY_DEBUG_LOGGING_ENABLED = booleanPreferencesKey("debug_logging_enabled")
+    private val KEY_TRANSLATION_ENGINE = stringPreferencesKey("translation_engine")
+    private val KEY_NETWORK_PROXY_ENABLED = booleanPreferencesKey("network_proxy_enabled")
+    private val KEY_NETWORK_PROXY_HOST = stringPreferencesKey("network_proxy_host")
+    private val KEY_NETWORK_PROXY_PORT = intPreferencesKey("network_proxy_port")
 
     /** 使用默认 DataStore 文件（`files/datastore/gitnote_settings.preferences_pb`）的进程级单例实现。 */
     fun create(

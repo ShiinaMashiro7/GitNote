@@ -340,7 +340,7 @@ class DetailViewModel(
                   )
                 } else {
                   val error = AppError.Unknown(IllegalStateException("empty translation"))
-                  DebugLog.event("翻译失败", "块 ${blockHash.take(8)}：AI 返回内容为空")
+                  DebugLog.event("翻译失败", "块 ${blockHash.take(8)}：翻译返回内容为空")
                   TranslationBlockState(status = BlockTranslationStatus.ERROR, error = error)
                 }
               is AppResult.Failure -> {
@@ -357,7 +357,12 @@ class DetailViewModel(
             blockTranslations = currentState.blockTranslations + (blockHash to blockState),
             // 只有真实调用（非缓存命中）且成功非空时才给一次性用量提示；失败/缓存不提示。
             aiUsageNotice =
-              if (result is AppResult.Success && !result.value.cached && result.value.output.isNotBlank()) {
+              if (
+                result is AppResult.Success &&
+                  !result.value.cached &&
+                  result.value.billable &&
+                  result.value.output.isNotBlank()
+              ) {
                 result.value.toUsageNotice()
               } else {
                 currentState.aiUsageNotice
