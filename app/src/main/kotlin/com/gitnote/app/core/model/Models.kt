@@ -150,6 +150,8 @@ data class AppSettings(
   val aiTotalCostMicros: Long = 0L,
   /** 是否至少有一次响应返回过费用；用于区分“没有费用数据”和“费用为 0”。 */
   val aiCostReported: Boolean = false,
+  /** debug 构建专用：开启后把 AI/翻译失败原因写入 Logcat 并弹出 Toast；release 忽略。 */
+  val debugLoggingEnabled: Boolean = false,
 ) {
   val provider: String
     get() = if (baseUrl.trim().trimEnd('/').lowercase() == "https://api.deepseek.com") "deepseek" else "custom"

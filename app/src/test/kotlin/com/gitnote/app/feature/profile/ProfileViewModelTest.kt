@@ -258,6 +258,40 @@ class ProfileViewModelTest {
   }
 
   @Test
+  fun `debug log toggle delegates to repository and follows settings flow`() = profileTest {
+    val repo = ProfileFakeRepository()
+    val vm = ProfileViewModel(repo, demoData = null)
+    runCurrent()
+    assertFalse(vm.uiState.value.settings.debugLoggingEnabled)
+
+    vm.setDebugLoggingEnabled(true)
+    runCurrent()
+
+    assertEquals(listOf(true), repo.debugLoggingCalls)
+    assertTrue(vm.uiState.value.settings.debugLoggingEnabled)
+    assertFalse(vm.uiState.value.debugLogTogglePending)
+    assertNull(vm.uiState.value.notice)
+
+    vm.setDebugLoggingEnabled(true)
+    runCurrent()
+    assertEquals(listOf(true), repo.debugLoggingCalls)
+  }
+
+  @Test
+  fun `debug log toggle failure surfaces error without flipping setting`() = profileTest {
+    val repo = ProfileFakeRepository().apply { setDebugLoggingError = AppError.Offline }
+    val vm = ProfileViewModel(repo, demoData = null)
+    runCurrent()
+
+    vm.setDebugLoggingEnabled(true)
+    runCurrent()
+
+    assertFalse(vm.uiState.value.settings.debugLoggingEnabled)
+    assertEquals(ProfileNotice.Error(AppError.Offline), vm.uiState.value.notice)
+    assertFalse(vm.uiState.value.debugLogTogglePending)
+  }
+
+  @Test
   fun `record history failure surfaces error without flipping settings`() = profileTest {
     val repo = ProfileFakeRepository().apply { setRecordHistoryError = AppError.Offline }
     val vm = ProfileViewModel(repo, demoData = null)
@@ -399,6 +433,8 @@ private class ProfileFakeRepository : FakeGitNoteRepository() {
 
   val recordHistoryCalls = mutableListOf<Boolean>()
   var setRecordHistoryError: AppError? = null
+  val debugLoggingCalls = mutableListOf<Boolean>()
+  var setDebugLoggingError: AppError? = null
 
   override fun observeAccount(): Flow<Account?> = account
 
@@ -432,6 +468,12 @@ private class ProfileFakeRepository : FakeGitNoteRepository() {
     recordHistoryCalls += enabled
     setRecordHistoryError?.let { throw it }
     settings.value = settings.value.copy(recordHistory = enabled)
+  }
+
+  override suspend fun setDebugLoggingEnabled(enabled: Boolean) {
+    debugLoggingCalls += enabled
+    setDebugLoggingError?.let { throw it }
+    settings.value = settings.value.copy(debugLoggingEnabled = enabled)
   }
 }
 

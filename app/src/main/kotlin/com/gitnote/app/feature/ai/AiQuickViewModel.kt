@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.AppResult
+import com.gitnote.app.core.common.DebugLog
+import com.gitnote.app.core.common.debugSummary
 import com.gitnote.app.core.model.AiTask
 import com.gitnote.app.domain.repository.GitNoteRepository
 import kotlinx.coroutines.Job
@@ -81,10 +84,14 @@ class AiQuickViewModel(
             _state.update {
               reduceAiQuick(it, AiQuickAction.CacheLoaded(requestId, result.value))
             }
-          is AppResult.Failure ->
+          is AppResult.Failure -> {
+            if (result.error !is AppError.Cancelled) {
+              DebugLog.event("AI速览检查失败", result.error.debugSummary())
+            }
             _state.update {
               reduceAiQuick(it, AiQuickAction.CacheFailed(requestId, result.error))
             }
+          }
         }
       }
   }
@@ -114,10 +121,14 @@ class AiQuickViewModel(
             _state.update {
               reduceAiQuick(it, AiQuickAction.GenerateSucceeded(requestId, result.value))
             }
-          is AppResult.Failure ->
+          is AppResult.Failure -> {
+            if (result.error !is AppError.Cancelled) {
+              DebugLog.event("AI速览生成失败", result.error.debugSummary())
+            }
             _state.update {
               reduceAiQuick(it, AiQuickAction.GenerateFailed(requestId, result.error))
             }
+          }
         }
       }
   }

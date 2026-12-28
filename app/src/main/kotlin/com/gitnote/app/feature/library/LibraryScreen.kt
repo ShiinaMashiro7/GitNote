@@ -143,10 +143,14 @@ fun LibraryScreen(
   val showRefresh = showSourceControls
 
   val snackbarHostState = remember { SnackbarHostState() }
+  val topSnackbarHostState = remember { SnackbarHostState() }
   val noticeText = libraryNoticeText(uiState.notice)
   LaunchedEffect(uiState.notice) {
-    if (uiState.notice != null && noticeText != null) {
-      snackbarHostState.showSnackbar(noticeText)
+    val notice = uiState.notice
+    if (notice != null && noticeText != null) {
+      // 刷新发现更新时在顶部提示；收藏失败等仍需用户注意的操作保留底部提示。
+      val host = if (notice is LibraryNotice.UpdatesAvailable) topSnackbarHostState else snackbarHostState
+      host.showSnackbar(noticeText)
       onNoticeShown()
     }
   }
@@ -226,6 +230,10 @@ fun LibraryScreen(
         }
       }
     }
+    SnackbarHost(
+      hostState = topSnackbarHostState,
+      modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+    )
     SnackbarHost(
       hostState = snackbarHostState,
       modifier = Modifier.align(Alignment.BottomCenter),
@@ -316,6 +324,8 @@ private fun PullToRefreshContent(
     isRefreshing = isRefreshing,
     onRefresh = onRefresh,
     modifier = Modifier.fillMaxSize(),
+    // 下拉手势仍可用；加载状态只由顶栏右上角的刷新图标展示，避免中间再出现一个指示器。
+    indicator = {},
   ) {
     when (cards) {
       Observed.Loading -> ScrollableStateContainer { LoadingState() }
@@ -828,5 +838,7 @@ private fun libraryErrorStateText(error: AppError): String =
 private fun libraryNoticeText(notice: LibraryNotice?): String? =
   when (notice) {
     null -> null
-    LibraryNotice.SAVE_FAILED -> stringResource(R.string.library_notice_save_failed)
+    LibraryNotice.SaveFailed -> stringResource(R.string.library_notice_save_failed)
+    is LibraryNotice.UpdatesAvailable ->
+      stringResource(R.string.library_notice_updates_available, notice.count)
   }

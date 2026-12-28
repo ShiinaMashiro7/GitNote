@@ -311,6 +311,37 @@ class DatabaseConstraintTest {
     assertEquals(8, RawSql.count(db, "ai_result_cache"))
   }
 
+  @Test
+  fun aiResultCache_upgradeFromOldTriggerDefinition_startsAcceptingBlockTask() {
+    seedRepo(1)
+    runBlocking { db.readmeDao().saveReadme(Fixtures.readme(1, contentSha = sha40)) }
+    val raw = db.openHelper.writableDatabase
+    val insertSql = "INSERT INTO ai_result_cache (cache_key, repo_id, task_kind, readme_sha, source_sha, target_lang, provider, endpoint_fingerprint, model, prompt_version, preprocess_version, output_text, tokens_in, tokens_out, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    val key = "9".repeat(64)
+    val args = arrayOf<Any?>(
+      key, 1L, "readme_translation_block", null, "b".repeat(64), "zh-CN", "deepseek", fp64,
+      "deepseek-chat", 1, 1, "译文", null, null, 10L, 10L,
+    )
+
+    // 模拟从 0.2.x 覆盖安装：旧库里留着不允许 readme_translation_block 的触发器。
+    raw.execSQL("DROP TRIGGER IF EXISTS trg_ai_result_cache_insert")
+    raw.execSQL(
+      """
+      CREATE TRIGGER trg_ai_result_cache_insert BEFORE INSERT ON ai_result_cache
+      BEGIN
+        SELECT CASE WHEN NEW.task_kind NOT IN ('readme_summary', 'readme_translation', 'meta_translation')
+          THEN RAISE(ABORT, 'stale ai_result_cache.task_kind') END;
+      END
+      """.trimIndent(),
+    )
+    rejected(insertSql, *args)
+
+    // 下一次打开数据库时重新安装：旧定义必须被替换，同一行随后可以写入。
+    DatabaseConstraints.install(raw)
+    accepted(insertSql, *args)
+    assertEquals(1, RawSql.count(db, "ai_result_cache"))
+  }
+
   // ---- local_repo_state ----
 
   @Test

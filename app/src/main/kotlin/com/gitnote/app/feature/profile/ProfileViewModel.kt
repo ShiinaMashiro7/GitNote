@@ -64,6 +64,7 @@ data class ProfileUiState(
   val statsError: AppError? = null,
   val busy: ProfileBusy? = null,
   val historyTogglePending: Boolean = false,
+  val debugLogTogglePending: Boolean = false,
   val demoAvailable: Boolean = false,
   val pendingConfirmation: ProfileConfirmation? = null,
   val notice: ProfileNotice? = null,
@@ -242,6 +243,26 @@ class ProfileViewModel(
       _uiState.update {
         it.copy(
           historyTogglePending = false,
+          notice = if (error != null) ProfileNotice.Error(error) else it.notice,
+        )
+      }
+    }
+  }
+
+  /** debug 构建的调试日志开关：写入设置；开关开启/关闭由应用根观察设置后同步到日志总线。 */
+  fun setDebugLoggingEnabled(enabled: Boolean) {
+    val state = _uiState.value
+    if (state.debugLogTogglePending || state.busy != null) return
+    if (state.settings.debugLoggingEnabled == enabled) return
+    _uiState.update { it.copy(debugLogTogglePending = true) }
+    viewModelScope.launch {
+      val error = when (val result = runCatchingSuspend { repository.setDebugLoggingEnabled(enabled) }) {
+        is AppResult.Success -> null
+        is AppResult.Failure -> result.error
+      }
+      _uiState.update {
+        it.copy(
+          debugLogTogglePending = false,
           notice = if (error != null) ProfileNotice.Error(error) else it.notice,
         )
       }

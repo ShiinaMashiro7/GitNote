@@ -130,6 +130,7 @@ class SettingsAndSecretsTest {
     val (store, file) = newSettingsStore()
     store.setOnboardingCompleted(true)
     store.setRecordHistory(false)
+    store.setDebugLoggingEnabled(true)
     store.saveAiConfig("  https://api.example.com/v1///  ", "  my-model  ", "  en  ")
     store.addRecentSearch("kotlin")
     store.addRecentSearch("room")
@@ -137,6 +138,7 @@ class SettingsAndSecretsTest {
     val settings = store.settings.first()
     assertTrue(settings.onboardingCompleted)
     assertFalse(settings.recordHistory)
+    assertTrue(settings.debugLoggingEnabled)
     assertEquals("https://api.example.com/v1", settings.baseUrl) // trim + 去尾部斜杠（保留路径大小写）
     assertEquals("my-model", settings.model)
     assertEquals("en", settings.targetLanguage)
@@ -153,6 +155,7 @@ class SettingsAndSecretsTest {
     val persisted = reopened.settings.first()
     assertTrue(persisted.onboardingCompleted)
     assertFalse(persisted.recordHistory)
+    assertTrue(persisted.debugLoggingEnabled)
     assertEquals("https://api.example.com/v1", persisted.baseUrl)
     assertEquals("my-model", persisted.model)
     assertEquals("en", persisted.targetLanguage)

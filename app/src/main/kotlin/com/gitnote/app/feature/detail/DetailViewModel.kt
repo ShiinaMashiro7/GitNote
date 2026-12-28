@@ -7,6 +7,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.AppResult
+import com.gitnote.app.core.common.DebugLog
+import com.gitnote.app.core.common.debugSummary
 import com.gitnote.app.core.common.getOrNull
 import com.gitnote.app.core.common.runCatchingSuspend
 import com.gitnote.app.core.model.AiUsageNotice
@@ -328,18 +330,28 @@ class DetailViewModel(
             when (result) {
               is AppResult.Success ->
                 if (result.value.output.isNotBlank()) {
+                  DebugLog.info(
+                    "翻译",
+                    "块 ${blockHash.take(8)} ${if (result.value.cached) "命中缓存" else "生成成功"}",
+                  )
                   TranslationBlockState(
                     status = BlockTranslationStatus.SUCCESS,
                     text = result.value.output,
                   )
                 } else {
-                  TranslationBlockState(
-                    status = BlockTranslationStatus.ERROR,
-                    error = AppError.Unknown(IllegalStateException("empty translation")),
+                  val error = AppError.Unknown(IllegalStateException("empty translation"))
+                  DebugLog.event("翻译失败", "块 ${blockHash.take(8)}：AI 返回内容为空")
+                  TranslationBlockState(status = BlockTranslationStatus.ERROR, error = error)
+                }
+              is AppResult.Failure -> {
+                if (result.error !is AppError.Cancelled) {
+                  DebugLog.event(
+                    "翻译失败",
+                    "块 ${blockHash.take(8)}：${result.error.debugSummary()}",
                   )
                 }
-              is AppResult.Failure ->
                 TranslationBlockState(status = BlockTranslationStatus.ERROR, error = result.error)
+              }
             }
           currentState.copy(
             blockTranslations = currentState.blockTranslations + (blockHash to blockState),

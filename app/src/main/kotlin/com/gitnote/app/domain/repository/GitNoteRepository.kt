@@ -91,6 +91,9 @@ interface GitNoteRepository {
 
   suspend fun setRecordHistory(enabled: Boolean)
 
+  /** 仅 debug 构建生效的调试日志开关；设置持久化，release 下不会输出。 */
+  suspend fun setDebugLoggingEnabled(enabled: Boolean)
+
   suspend fun addRecentSearch(query: String)
 
   suspend fun clearRecentSearches()

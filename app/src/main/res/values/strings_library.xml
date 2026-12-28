@@ -73,6 +73,7 @@
     <string name="library_error_http_retry">刷新失败，请稍后重试</string>
     <string name="library_error_generic_retry">刷新失败，请稍后重试</string>
     <string name="library_notice_save_failed">收藏状态更新失败，请稍后重试</string>
+    <string name="library_notice_updates_available">发现 %1$d 个有更新的项目</string>
 
     <!-- ===== Library：相对时间 ===== -->
     <string name="library_time_just_now">刚刚</string>

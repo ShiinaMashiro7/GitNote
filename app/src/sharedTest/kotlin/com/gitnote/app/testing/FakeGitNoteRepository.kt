@@ -80,6 +80,8 @@ open class FakeGitNoteRepository : GitNoteRepository {
 
   override suspend fun setRecordHistory(enabled: Boolean) = notStubbedUnit("setRecordHistory")
 
+  override suspend fun setDebugLoggingEnabled(enabled: Boolean) = notStubbedUnit("setDebugLoggingEnabled")
+
   override suspend fun addRecentSearch(query: String) = notStubbedUnit("addRecentSearch")
 
   override suspend fun clearRecentSearches() = notStubbedUnit("clearRecentSearches")

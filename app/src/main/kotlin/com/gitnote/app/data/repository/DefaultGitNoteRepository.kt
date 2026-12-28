@@ -551,6 +551,10 @@ class DefaultGitNoteRepository(
     safelyUnit { settingsStore.setRecordHistory(enabled) }
   }
 
+  override suspend fun setDebugLoggingEnabled(enabled: Boolean) {
+    safelyUnit { settingsStore.setDebugLoggingEnabled(enabled) }
+  }
+
   override suspend fun addRecentSearch(query: String) {
     val normalized = CacheKeys.normalizeQuery(query)
     if (normalized.isEmpty()) return

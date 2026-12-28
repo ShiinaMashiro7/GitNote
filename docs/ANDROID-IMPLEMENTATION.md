@@ -1,4 +1,4 @@
-# GitNote Android 0.2 实现说明
+# GitNote Android 0.3 实现说明
 
 本文记录当前仓库中实际落盘的 Android 实现、关键决策、验证记录与已知限制。产品规则见 `design/docs/product-brief.md`，数据设计见 `design/docs/database/DESIGN.md`，V2 设计见 `design/v2/DESIGN.md`。
 
@@ -48,9 +48,9 @@ app/src/sharedTest/                             测试用 FakeGitNoteRepository
 | 作者主页 | `fetchAuthor` 独立加载资料（失败不阻塞缓存列表）；`observeAuthorRepos` + `refreshAuthorRepos` 分页；已加载集合上本地排序（最热/最近更新/名称/全部，再点反向，稳定按名称）；语言筛选、作者内搜索、覆盖范围提示（`hasMore` 时提示仅覆盖已加载仓库）。 |
 | 项目详情 | 先展示 Room 缓存，再 `refreshRepo`（ETag/304）与 `refreshReadme`；失败但有缓存保留页面并提示 stale；README 用 CommonMark + 纯 Kotlin HTML 预处理器在 Compose 中渲染（常见 HTML、相对图片解析、jsDelivr CDN），并优先加载根目录中文 README（见下）；封面轮播优先 README 第一张非徽章图片（Markdown/HTML、相对路径解析、raw 绝对地址改写 CDN），没有则退回 `coverUrl` 再退回渐变；作者头像使用 `githubAvatarUrl(owner)` 的真实 GitHub 头像（由列表预取）；收藏、隐藏（确认后返回）、Star（未登录跳授权；pending/failed 可重试或取消）、打开 GitHub、AI 速览（README 尚未加载时先自动补拉一次再查缓存/生成）。首次展示非空详情时只调用一次 `onDetailOpened`，登录时 `syncStarStatus`。 |
 | 翻译 | 切到“译文”后按分块懒翻译：不整篇请求，滑入可见/预取范围的分块才调用 `translateReadmeBlock`；`blockTranslations` 以块内容 hash 索引，未译/加载/失败继续显示原文，失败块仅点击“重试本段”才重试；成功译文不覆盖原文文件，失败/空输出不缓存；README 换版清空页面状态并取消在途请求（磁盘块缓存按内容 hash 复用）。真实生成（非缓存）成功用小提示展示合计 Token + 服务商返回的 USD 费用，缓存/失败不提示；每个成功分块可各有一条 Toast。 |
-| 本地收藏 / GitHub Star | 两个来源独立搜索、排序（本地：收藏时间/更新时间/Star/名称；Star：更新时间/Star/名称，均可反向）与“有更新”筛选；本地收藏无需登录；游客 Star 页显示登录 CTA；进入自动 `refreshUpdates(false)`，Star 登录后 `refreshStarredRepos(false)`，下拉/按钮 `force=true`；失败保留旧数据并提示。底部导航“收藏”角标显示收藏 ∪ Star 中有更新的仓库数（同一仓库只计一次），由 `observeLibraryUpdateCount()` 实时派生：打开详情 `markSeen` 后减 1，后续检查到新 commit/README 后加 1；无更新时不显示。 |
+| 本地收藏 / GitHub Star | 两个来源独立搜索、排序（本地：收藏时间/更新时间/Star/名称；Star：更新时间/Star/名称，均可反向）与“有更新”筛选；本地收藏无需登录；游客 Star 页显示登录 CTA；进入自动 `refreshUpdates(false)`，Star 登录后 `refreshStarredRepos(false)`，下拉/按钮 `force=true`；失败保留旧数据并提示。刷新时 `PullToRefreshBox` 的默认上中指示器被清空（`indicator = {}`），只在顶栏右上角显示刷新/旋转状态。手动刷新成功且当前来源有更新项目时，重新读取当前来源列表并显示顶部 Snackbar“发现 N 个有更新的项目”；进入页面的自动检查不弹。底部导航“收藏”角标显示收藏 ∪ Star 中有更新的仓库数（同一仓库只计一次），由 `observeLibraryUpdateCount()` 实时派生：打开详情 `markSeen` 后减 1，后续检查到新 commit/README 后加 1；无更新时不显示。 |
 | 最近看过 | 时间/查看次数、单条删除、清空确认；`recordHistory=false` 时提示暂停记录；按仓库去重（数据层保证）。 |
-| 我的 | 账号头部（游客/已登录）、统计（本地收藏、最近看过、AI 缓存）、AI 累计用量（累计 Token；服务商至少返回过一次费用时显示 USD 累计费用，否则提示未返回）、浏览分组（最近看过/已隐藏/GitHub Star）、AI 服务入口、记录历史开关、清理缓存（显示占用统计 + 确认 + 结果）、清除个人数据（二次确认，同时清零 AI 累计用量）、debug 下演示数据载入/清除。 |
+| 我的 | 账号头部（游客/已登录）、统计（本地收藏、最近看过、AI 缓存）、AI 累计用量（累计 Token；服务商至少返回过一次费用时显示 USD 累计费用，否则提示未返回）、浏览分组（最近看过/已隐藏/GitHub Star）、AI 服务入口、记录历史开关、debug 构建的调试日志开关（开启后 AI/翻译失败弹 Toast 并写 Logcat；release 不显示）、清理缓存（显示占用统计 + 确认 + 结果）、清除个人数据（二次确认，同时清零 AI 累计用量）、debug 下演示数据载入/清除。 |
 | 已隐藏项目 | 观察隐藏列表，逐项“恢复显示”，失败保留并提示可重试；空态/错误态。 |
 | GitHub 授权 | Device Flow：说明只申请 `public_repo`；`startDeviceFlow` 后显示 user code（可复制）、倒计时、按服务端间隔轮询；Pending/SlowDown/Success/Denied/Expired/Failure 全覆盖；只打开 https 验证地址（优先 `verificationUriComplete`）；离开页面/`onCleared` 取消轮询；未配置 Client ID 明确提示；已登录显示账号/scopes 并可确认退出。 |
 | AI 速览 | 打开时若 README 缺失先自动补拉一次，再查本地缓存，绝不自动生成；显式点“生成速览”才调用；生成中可取消（离开/关闭也取消），取消或失败不写缓存；未配置 Key 引导去设置；结果只读 Markdown 渲染，不触发任何写操作。真实生成（非缓存）成功后用自动消失的小提示显示合计 Token + 服务商返回的 USD 费用；缓存命中、失败、取消不提示。 |
@@ -75,7 +75,8 @@ app/src/sharedTest/                             测试用 FakeGitNoteRepository
 - 数据库 `gitnote.db`，version 1，导出 schema 到 `app/schemas/com.gitnote.app.data.local.GitNoteDatabase/1.json`；11 张业务表：`github_account`、`repo_cache`、`readme_cache`、`search_page_cache`、`search_page_item`、`ai_result_cache`、`local_repo_state`、`repo_note`、`repo_history`、`star_state`、`repo_update_state`。
 - 外键：省略级联与 `RESTRICT` 按设计；`readme_cache` 随 `repo_cache` 级联；整篇 README 类 AI 缓存（`readme_summary`/`readme_translation`）通过 `(repo_id, readme_sha)` 组合外键级联，README 换版/删除即失效；`meta_translation` 与 `readme_translation_block` 的 `readme_sha` 为 NULL，不随 README 失效。块缓存以 `source_sha=块内容 hash` 为维度，可跨 README 版本复用，随清理缓存/淘汰策略删除。
 - `ai_result_cache` 触发器允许 `readme_summary`、`readme_translation`、`readme_translation_block`、`meta_translation`；块任务要求 `readme_sha IS NULL`、`length(source_sha)=64`、`output_text` 为 1..300000 字符。
-- schema.sql 的 CHECK 由 22 个 `BEFORE INSERT/UPDATE` 触发器实现，随 `RoomDatabase.Callback` 在 onCreate/onOpen 幂等安装；`repo_cache.full_name` 用 `COLLATE NOCASE` + 唯一索引保证大小写不敏感唯一。
+- schema.sql 的 CHECK 由 22 个 `BEFORE INSERT/UPDATE` 触发器实现，随 `RoomDatabase.Callback` 在 onCreate/onOpen 安装；`repo_cache.full_name` 用 `COLLATE NOCASE` + 唯一索引保证大小写不敏感唯一。
+- 触发器升级：`DatabaseConstraints.install()` 每次先 `DROP TRIGGER IF EXISTS` 再 `CREATE TRIGGER`，不能用 `IF NOT EXISTS` 直接创建——APK 覆盖安装时旧数据库会保留上一版定义，导致新增任务类型（如 `readme_translation_block`）被旧 CHECK 拒绝，表现为 AI 翻译在写缓存时直接失败。`DatabaseConstraintTest.aiResultCache_upgradeFromOldTriggerDefinition_startsAcceptingBlockTask` 先写入旧定义、确认拒绝，再调用 `install()` 并确认可写入，锁定该升级回归。
 - 所有 DAO SQL 均避开 SQLite UPSERT 语法（API 26 的系统 SQLite 不支持），upsert 在 DAO 事务内显式 SELECT/INSERT/UPDATE，且不会用 REPLACE 误删 README/AI 缓存。
 - 12 个 DAO：`feedDao`、`repoDao`、`readmeDao`、`searchDao`、`aiCacheDao`、`localStateDao`、`noteDao`、`historyDao`、`starDao`、`updateStateDao`、`accountDao`、`maintenanceDao`。
 - 设置：DataStore Preferences（`gitnote_settings.preferences_pb`）；最近搜索最多 10 条；AI 默认 `https://api.deepseek.com` / `deepseek-chat` / `zh-CN`。
@@ -113,6 +114,7 @@ app/src/sharedTest/                             测试用 FakeGitNoteRepository
 - 所有外部链接受 https/白名单限制；AI 输出与 README 仅作为文本渲染；无动态代码执行、无隐式写操作。
 - README 图片走 jsDelivr 第三方 CDN（`cdn.jsdelivr.net`）；请求只带 User-Agent 与图片 URL，不携带 GitHub Token、AI Key 或本地数据。
 - AI 累计用量以 `ai_total_tokens`、`ai_total_cost_micros`、`ai_cost_reported` 保存在本机 DataStore，仅在真实非缓存 AI 调用成功且服务商返回了 `usage` 时累加；只保存数字，不保存 Prompt/响应/Key，不随日志输出；清除个人数据时与设置一起复位。
+- Debug 日志：`AppSettings.debugLoggingEnabled`（DataStore key `debug_logging_enabled`，默认关闭）只在 debug 构建的“我的 → 偏好设置”显示。应用根观察设置后调用 `DebugLog.setEnabled`（`BuildConfig.DEBUG` 为 false 时永远关闭），并向 `DebugLog` 注入 `Log.d("GitNoteDebug", …)`；`DebugLog.event` 同时通过 `SharedFlow` 触发系统 Toast。AI 速览缓存检查/生成失败、分块翻译失败/空输出会发出带 `AppError.debugSummary()` 的事件（HTTP 状态、校验/触发器原因、错误 cause 等）；翻译成功/缓存命中只写 Logcat。日志与 Toast 在输出前会脱敏 `Bearer`/`api_key` 等凭证片段；不记录 Prompt、README 原文或 Key。
 - 作者头像/封面预取请求只带 User-Agent，URL 为 `github.com/{login}.png` 或图片地址，不携带 Token/Key；头像会重定向到 `avatars.githubusercontent.com`。
 
 ## 8. 演示数据（仅 debug）
@@ -124,16 +126,19 @@ app/src/sharedTest/                             测试用 FakeGitNoteRepository
 
 ## 9. 验证记录
 
-> 以下为本次交付时的实际执行结果；真实 OAuth 与真实 AI 生成需要用户自己的凭据，未在本次环境中实机验证（见第 10 节）。AI 模型列表已用公开 `/models` 端点做过模拟器实测；AI 费用字段、用量文案与自动补拉 README 由 MockWebServer/ViewModel 单测及设备测试覆盖；真实 AI 成功后的系统 Toast 未用有效 Key 实机验证。
+> 以下为本次交付时的实际执行结果；真实 OAuth 与真实 AI 生成需要用户自己的凭据，未在本次环境中实机验证（见第 10 节）。AI 模型列表已用公开 `/models` 端点做过模拟器实测；AI 费用字段、用量文案、自动补拉 README 与调试日志由 MockWebServer/ViewModel 单测及设备测试覆盖；真实 AI 成功后的系统 Toast 未用有效 Key 实机验证。
 
 | 验证项 | 命令/方式 | 结果 |
 | --- | --- | --- |
 | 主源码编译 | `./gradlew :app:compileDebugKotlin` | 通过 |
 | Debug 构建 | `./gradlew :app:assembleDebug` | 通过（生成 `app/build/outputs/apk/debug/app-debug.apk`） |
-| JVM 单元测试 | `./gradlew :app:testDebugUnitTest` | 通过：529 tests / 0 failures / 0 errors / 0 skipped（新增 MarkdownTranslationSectionsTest 22、CacheKeys 块缓存键/规范串测试、DetailViewModelTest 懒翻译 7 组场景、AI 速览 README_MISSING 文案测试；原 ReadmePreferenceTest 9、GitHubClient README 本地化与回退、AiClient usage.cost、AiUsageFormatTest 6、AI 用量状态/VM 测试保留） |
+| JVM 单元测试 | `./gradlew :app:testDebugUnitTest` | 通过：535 tests / 0 failures / 0 errors / 0 skipped（本轮新增 DebugLogTest 2、LibraryViewModelTest 顶部更新提示 2 项、ProfileViewModelTest 调试开关 2 项；保留 MarkdownTranslationSectionsTest 22、CacheKeys 块缓存键/规范串、DetailViewModelTest 懒翻译 7 组、ReadmePreferenceTest 9、GitHubClient README 本地化与回退、AiClient usage.cost、AiUsageFormatTest 6、AI 用量状态/VM 等） |
 | Lint | `./gradlew :app:lintDebug` | 通过：0 error / 71 warning（以未使用资源、依赖有更新版本提示等为主） |
-| Release 构建 | `./gradlew :app:assembleRelease` | 通过（生成 `app/build/outputs/apk/release/app-release-unsigned.apk`，未签名；release 无演示数据入口；`versionName 0.2.0` / `versionCode 2`） |
-| 设备测试 | `ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest` | 通过：73 tests / 0 failures / 0 errors / 0 skipped（11 个测试类：约束、schema、收藏、历史/备注、维护、README/AI 缓存、搜索缓存、设置/密钥、Star 状态机、更新状态，以及 `ReadmeLocalizedFetchTest` 4 项；新增块翻译缓存触发器约束、无 README 映射与 AI 补拉测试） |
+| Release 构建 | `./gradlew :app:assembleRelease` | 通过（生成 `app/build/outputs/apk/release/app-release-unsigned.apk`，未签名；release 无演示数据入口；`versionName 0.3.0` / `versionCode 3`） |
+| 设备测试 | `ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest` | 通过：74 tests / 0 failures / 0 errors / 0 skipped（11 个测试类：约束、schema、收藏、历史/备注、维护、README/AI 缓存、搜索缓存、设置/密钥、Star 状态机、更新状态，以及 `ReadmeLocalizedFetchTest` 4 项；本轮新增旧触发器升级回归、调试日志设置持久化测试） |
+| 覆盖升级触发器修复（设备测试 + 模拟器演练） | `DatabaseConstraintTest.aiResultCache_upgradeFromOldTriggerDefinition_startsAcceptingBlockTask`；模拟器将现有数据库的 `trg_ai_result_cache_insert/update` 改成旧定义（不含 `readme_translation_block`）后启动 0.3.0 | 通过：仪器测试先写入旧触发器并确认块任务被拒绝，调用 `DatabaseConstraints.install()` 后同一 INSERT 成功；模拟器启动前两个触发器均 `has_block=False`，启动 0.3.0 后均为 `has_block=True`，证明覆盖安装会重建约束规则。 |
+| 收藏页刷新 UI / 顶部提示（自动化 + 模拟器） | `LibraryViewModelTest` 新增 2 项；演示数据下手动刷新 | 通过：JVM 验证手动刷新只统计当前来源有更新数（SAVED 2 个，不混入 Star 的 1 个），产生 `UpdatesAvailable(2)`，`onNoticeShown()` 清空；进入页面的自动检查不弹。模拟器手动刷新时截图仅右上角出现旋转进度（`32-library-refreshing-top-only.png`），中间无第二个加载标志。**匿名 GitHub core=0 导致 `refreshUpdates` 失败，未实机看到顶部成功提示 Snackbar**；其状态与文案逻辑由单测覆盖。 |
+| Debug 日志开关（模拟器实测） | “我的 → 偏好设置”开启“调试日志”；演示数据 `Daylight` 切入“译文”（无 AI Key） | 通过：debug 下显示开关并持久化（偏好文件 `debug_logging_enabled=true`）；开启时出现“调试日志：已开启…”Toast，Logcat 记录 `D GitNoteDebug: W/调试日志…`；翻译失败时同时出现“翻译失败：块 5993827c：尚未配置 AI Key（NoAiKey）”Toast 和 `W/翻译失败` 日志。Release 由 `BuildConfig.DEBUG` 隐藏入口并强制关闭日志，未实机安装未签名 release；路径由代码条件保证。 |
 | README HTML 渲染与封面（模拟器实测） | 搜索 `awesome` 打开 `sindresorhus/awesome` 详情 | 通过：原生 HTML（`<div align="center">`、`<picture>`、`<h2>`、`<sub>`/`<sup>`、`<br>`、`<hr>`、`<p>`、`<b>`、`<a>`、`<img>`）渲染为标题/粗体/链接/图片，无原始标签、无仅含反斜杠的行；相对图片 `media/logo.svg` 与赞助商 logo 经 jsDelivr 加载成功；封面轮播 `1/3` 显示 README 首图，搜索卡片 `awesome` 也显示该 logo；没有 README 图片的 `awesomeWM` 仍为渐变 + 首字母兜底。 |
 | AI 获取模型（模拟器实测） | AI 设置：无 Key 点击 / OpenRouter `/models` / 点选回填 | 通过：无 Key 点击提示“请先填写 API Key”且不发请求；`https://openrouter.ai/api/v1` + 占位 Key 成功获取并展示 496 个中的前 300 个模型；点选 `tencent/hy4.1-flash` 后模型字段自动回填、列表收起；`api.deepseek.com` / `api.openai.com/v1` 在本环境请求超时或失败，界面显示“网络不可用，请检查网络连接后重试。”（环境网络问题，未保存任何 Key）。 |
 | 收藏更新角标（模拟器实测） | 载入演示数据 → 进入收藏 → 打开一条有更新的项目再返回 | 通过：底部角标显示“3 项有更新”，与收藏列表“有更新 3”一致；打开 `Daylight` 详情返回后底部变为“2 项有更新”、列表变为“有更新 2”，该行红点消失。收藏与 Star 并集计数、已读 -1、新更新 +1 由 `UpdateStateTest.libraryBadge_countsUpdatedSavedAndStarredReposOnce_andTracksSeenAndNewUpdates` 覆盖。 |
@@ -144,7 +149,7 @@ app/src/sharedTest/                             测试用 FakeGitNoteRepository
 | 模拟器人工验收 | `gitnote_api37`（Pixel 4a，API 37，KVM） | 全程点检通过；截图见 `artifacts/screenshots/`；范围见下 |
 | 真实 GitHub 公开读取（模拟器） | 匿名访问 | 发现 7 分类、热门 4 榜、搜索 `kotlin`（仓库/作者模式）均返回真实 GitHub 数据并渲染；随后共享出口 IP 的匿名 core API 配额用尽（core 0/60、search 仍正常），作者资料/作者仓库请求按设计降级：保留已有缓存并显示失败/过期提示，未崩溃 |
 
-模拟器验收覆盖：首次欢迎页 → 游客进入发现（演示数据 7 分类/真实 feed）→ 热门 4 榜与排名 → 搜索（最近搜索/作者模式/分页、真实 `awesome` 搜索及 README 封面）→ 详情（真实 `sindresorhus/awesome` README HTML 渲染与图片、封面轮播、作者头像、收藏、隐藏、AI 抽屉/未配置 Key 提示）→ 演示数据 `Daylight` 的 README 懒翻译：切入“译文”后只显示逐块提示与原文，首屏分块触发后显示“本段翻译失败 / 尚未配置 AI Key / 重试本段”，继续滚动才出现后续分块的状态与失败提示，未整篇加载 → 本地收藏排序筛选 → GitHub Star 游客 CTA → 最近看过 → 我的（统计、AI 累计用量分区、设置、演示数据、清理缓存/个人数据确认、GitHub 授权未配置 Client ID 提示、AI 设置表单与获取模型）→ 作者主页（排序/筛选）。自动化覆盖以列出的测试为准；未加入 Compose UI 仪器测试，界面观感、TalkBack 与键盘行为只做了模拟器人工抽查。**本轮因匿名 GitHub core 配额为 0 且无有效 AI Key，未在模拟器实测 README 自动补拉成功路径、真实译文/费用与 Toast 视觉**，相关逻辑由 MockWebServer 设备测试与 ViewModel 单测覆盖。截图见 `artifacts/screenshots/`（`20-awesome-detail-top.png`、`21-awesome-readme-html.png`、`22-search-cover-from-readme.png`、`23-ai-models-list.png`、`24-ai-model-selected.png`、`25-ai-models-need-key.png`、`26-library-update-badge-3.png`、`27-library-update-badge-2.png`、`28-profile-ai-usage.png`、`29-lazy-translation-no-key.png`）。
+模拟器验收覆盖：首次欢迎页 → 游客进入发现（演示数据 7 分类/真实 feed）→ 热门 4 榜与排名 → 搜索（最近搜索/作者模式/分页、真实 `awesome` 搜索及 README 封面）→ 详情（真实 `sindresorhus/awesome` README HTML 渲染与图片、封面轮播、作者头像、收藏、隐藏、AI 抽屉/未配置 Key 提示）→ 演示数据 `Daylight` 的 README 懒翻译：切入“译文”后只显示逐块提示与原文，首屏分块触发后显示“本段翻译失败 / 尚未配置 AI Key / 重试本段”，继续滚动才出现后续分块的状态与失败提示，未整篇加载 → 本地收藏排序筛选、手动刷新只保留右上角进度（`32-library-refreshing-top-only.png`）→ GitHub Star 游客 CTA → 最近看过 → 我的（统计、AI 累计用量分区、debug 调试日志开关及开启/失败 Toast+Logcat、设置、演示数据、清理缓存/个人数据确认、GitHub 授权未配置 Client ID 提示、AI 设置表单与获取模型）→ 作者主页（排序/筛选）→ 0.3.0 覆盖升级演练：旧触发器启动后重建为允许 `readme_translation_block`。自动化覆盖以列出的测试为准；未加入 Compose UI 仪器测试，界面观感、TalkBack 与键盘行为只做了模拟器人工抽查。**本轮因匿名 GitHub core 配额为 0 且无有效 AI Key，未在模拟器实测 README 自动补拉成功路径、真实译文/真实用量 Toast 与顶部“发现更新”Snackbar 成功路径**，相关逻辑由 MockWebServer 设备测试与 ViewModel 单测覆盖；调试失败 Toast 已实测。截图见 `artifacts/screenshots/`（`20-awesome-detail-top.png`、`21-awesome-readme-html.png`、`22-search-cover-from-readme.png`、`23-ai-models-list.png`、`24-ai-model-selected.png`、`25-ai-models-need-key.png`、`26-library-update-badge-3.png`、`27-library-update-badge-2.png`、`28-profile-ai-usage.png`、`29-lazy-translation-no-key.png`、`30-debug-log-toggle.png`、`31-debug-translation-error-toast.png`、`32-library-refreshing-top-only.png`）。
 
 ## 10. 已知限制与未验证项
 
@@ -156,13 +161,13 @@ app/src/sharedTest/                             测试用 FakeGitNoteRepository
 6. **无 Compose UI 仪器测试**：功能正确性由 JVM 单测（ViewModel/状态/纯函数，含 FakeGitNoteRepository）与数据库仪器测试（约束、触发器、DAO 状态机、清理边界）分层覆盖；UI 交互只在模拟器人工抽查。旋转/配置变更时 GitHub 轮询会按设计取消并回到待连接状态；AI 生成中旋转也会取消（需要重新点击生成）。
 7. **API 兼容取舍**：Navigation 2.9.8 / Coil 3.4.0 / OkHttp 4.12.0 是为 compileSdk 36 + AGP 9.0.1 选择的稳定组合；更高版本要求 compileSdk 37/AGP 9.1+，未采用。
 8. **演示数据是虚构的**：仅 debug 可选，不代表真实 GitHub 数据；其“有更新”等状态为展示用构造值；演示 GitHub 链接的仓库并不存在。
-9. **无跨设备同步/自建后端/Git 操作/Issue/PR/Follow/多账号/WorkManager 后台轮询**：与产品简报的 0.2 非目标一致。
+9. **无跨设备同步/自建后端/Git 操作/Issue/PR/Follow/多账号/WorkManager 后台轮询**：与当前版本的非目标一致。
 10. **未做 R8 混淆**：release 构建 `isMinifyEnabled=false`（与当前基线一致）；如需发布商店版本应再启用并验证。
 11. **README 本地化与按需加载的取舍**：仅自动识别仓库根目录的中文 README（`README.zh-CN.md`/`README_CN.md`/`README_zh.md` 等）；`docs/zh-CN/README.md`、`.github/README.zh-CN.md` 等子目录位置不识别，会回退默认 `/readme`。每次获取会额外请求一次根目录 contents（有中文时再请求文件）。已移除后台批量预取：列表不加载正文，README 封面在打开详情/补拉前不会出现在卡片上（显示渐变 + 首字母）；进入详情或打开 AI 速览且 README 缺失时才按需请求，避免首屏消耗匿名 GitHub core 配额（60 次/小时）。没有负缓存：无 README 的仓库在显式重试或再次打开 AI 速览时会再次尝试。
 12. **费用只展示服务商返回值**：仅当响应 `usage.cost` 存在时在 Toast 显示费用并累计（OpenRouter 等），单位 USD；DeepSeek 等不返回该字段的服务商只显示 Token，不使用本地价格表，也不做汇率换算。缓存命中、失败、取消不显示用量 Toast、不计入累计；若服务商完全不返回 `usage`，Toast 说明“服务商未返回用量信息”，累计 Token 也不会增加。“我的”页在从未收到费用时显示“服务商未返回费用信息”。
 13. **全面屏返回采用“松手后返回”而非预测性预览**：为避免小米等系统上拖动过程中提前切页，Manifest 显式设置 `android:enableOnBackInvokedCallback="false"`，会同时关闭 Android 15+ 的预测性返回（实时预览）动画；返回键/手势在松手时提交。已在 API 37 手势导航模拟器中按住拖动再松手验证，小米真机仍需复测。
 14. **作者头像与图片预取**：头像地址 `https://github.com/{login}.png?size=200` 依赖 GitHub 重定向到 `avatars.githubusercontent.com`；若网络阻断则回退渐变+首字母。`PrefetchImagesEffect` 只预取已加载列表的图片，离开页面后未入队的请求不再执行；Coil 预取未指定统一尺寸，内存缓存命中可能受展示尺寸影响。
-15. **版本**：`versionName` 升至 `0.2.0`、`versionCode` 升至 `2`；未改动数据库 schema（仍为 version 1），但放宽了 `ai_result_cache` 触发器以允许 `readme_translation_block` 与空 `readme_sha`。
+15. **版本**：`versionName` 升至 `0.3.0`、`versionCode` 升至 `3`；未改动数据库 schema（仍为 version 1），但放宽了 `ai_result_cache` 触发器以允许 `readme_translation_block` 与空 `readme_sha`；安装触发器改为先删后建，修复覆盖安装后旧版触发器拒绝块翻译缓存的问题。
 16. **按章节懒翻译的取舍**：分块是启发式（不识别 Setext 标题、跨行 HTML 标题只按行首、超长列表/表格可能被空行切开、单个不可拆块可超过 6000 字）；分块翻译缺少整篇上下文，术语可能不统一；每个分块成功都可能触发一条自动消失的 Toast，多个块几乎同时完成时提示可能快速连续出现或互相覆盖；分块请求会重复 system prompt，完整滑完可能比整篇翻译消耗更多 token。块缓存按内容 hash 复用，README 小改时只需重译变化块。未用真实 Key 验证译文质量、实际费用与 Toast 视觉。
 17. **README HTML 仅做语义降级**：`align`/`center` 不居中，`width`/`height`/`style`/`class` 忽略；`sub`/`sup`/`u`/`mark` 仅保留纯文本；`details` 始终展开；不渲染 `input` 复选框；`<picture>` 只用 `<img>`、不按暗色模式选 `<source>`；表格忽略 `colspan`/`rowspan`，无 `<th>` 时首行提升为表头，内嵌围栏代码块会退化；复杂错位标签按栈就近回退，不等同于 HTML5 解析器。命名实体表为常用子集（约 175 个），未知实体原样保留。
 18. **图片 CDN 与性能取舍**：README 图片与封面走第三方 jsDelivr CDN，受其可用性/限流影响；>20 MB 的单文件或特殊仓库可能无法由 jsDelivr 提供，此时图片回退 alt 或渐变，不影响正文。463 KB 的 README 预处理在 JVM 约 0.4 s，低端真机可能有一次性可感知耗时（结果按 markdown 文本 remember）。

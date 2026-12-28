@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gitnote.app.BuildConfig
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.formatTokenCount
@@ -106,6 +107,8 @@ fun ProfileRoute(
     onOpenStar = onOpenLibrary,
     onOpenAiSettings = onOpenAiSettings,
     onRecordHistoryChange = viewModel::setRecordHistory,
+    onDebugLoggingChange = viewModel::setDebugLoggingEnabled,
+    debugLogAvailable = BuildConfig.DEBUG,
     onRefreshStats = viewModel::refreshStats,
     onRequestClearCache = viewModel::requestClearCache,
     onRequestClearPersonalData = viewModel::requestClearPersonalData,
@@ -130,6 +133,8 @@ internal fun ProfileScreen(
   onOpenStar: () -> Unit,
   onOpenAiSettings: () -> Unit,
   onRecordHistoryChange: (Boolean) -> Unit,
+  onDebugLoggingChange: (Boolean) -> Unit,
+  debugLogAvailable: Boolean,
   onRefreshStats: () -> Unit,
   onRequestClearCache: () -> Unit,
   onRequestClearPersonalData: () -> Unit,
@@ -240,6 +245,50 @@ internal fun ProfileScreen(
             modifier = Modifier.weight(1f),
           )
           ProfileSwitch(checked = state.settings.recordHistory, enabled = toggleEnabled)
+        }
+        if (debugLogAvailable) {
+          val debugToggleEnabled = !state.debugLogTogglePending && !anyBusy
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .heightIn(min = 57.dp)
+                .toggleable(
+                  value = state.settings.debugLoggingEnabled,
+                  enabled = debugToggleEnabled,
+                  role = Role.Switch,
+                  onValueChange = onDebugLoggingChange,
+                )
+                .alpha(if (debugToggleEnabled) 1f else 0.55f)
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = GitNoteIcons.Settings,
+              contentDescription = null,
+              tint = GitNoteInk,
+              modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(11.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = stringResource(R.string.profile_row_debug_log),
+                color = GitNoteInk,
+                fontSize = 15.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.Medium,
+              )
+              Text(
+                text = stringResource(R.string.profile_hint_debug_log),
+                color = GitNoteMuted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(top = 2.dp),
+              )
+            }
+            Spacer(Modifier.width(8.dp))
+            ProfileSwitch(checked = state.settings.debugLoggingEnabled, enabled = debugToggleEnabled)
+          }
         }
       }
 

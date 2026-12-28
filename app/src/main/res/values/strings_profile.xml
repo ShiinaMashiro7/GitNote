@@ -31,6 +31,8 @@
     <string name="profile_row_star">GitHub Star</string>
     <string name="profile_row_ai">AI 服务</string>
     <string name="profile_row_record_history">记录浏览历史</string>
+    <string name="profile_row_debug_log">调试日志</string>
+    <string name="profile_hint_debug_log">AI 速览或翻译失败时弹出原因并写入 Logcat（仅 debug 构建）</string>
     <string name="profile_row_clear_cache">清理缓存</string>
     <string name="profile_row_refresh_stats">刷新统计</string>
     <string name="profile_row_clear_personal">清除个人数据</string>

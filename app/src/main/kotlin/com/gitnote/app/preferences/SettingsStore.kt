@@ -19,6 +19,9 @@ interface SettingsStore {
   /** 记录浏览历史的隐私开关，默认 true；关闭只停止后续写入，不自动删除已有历史。 */
   suspend fun setRecordHistory(enabled: Boolean)
 
+  /** debug 构建的调试日志开关；持久化保存，供下次启动恢复。release 下不显示入口。 */
+  suspend fun setDebugLoggingEnabled(enabled: Boolean)
+
   /** 一次性保存 AI 配置：baseUrl（去首尾空白与末尾斜杠）、model、targetLanguage。 */
   suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String)
 

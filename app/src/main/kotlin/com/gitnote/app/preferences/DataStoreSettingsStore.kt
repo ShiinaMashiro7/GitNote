@@ -58,6 +58,7 @@ class DataStoreSettingsStore(
     aiTotalTokens = this[KEY_AI_TOTAL_TOKENS] ?: 0L,
     aiTotalCostMicros = this[KEY_AI_TOTAL_COST_MICROS] ?: 0L,
     aiCostReported = this[KEY_AI_COST_REPORTED] ?: false,
+    debugLoggingEnabled = this[KEY_DEBUG_LOGGING_ENABLED] ?: false,
   )
 
   override suspend fun setOnboardingCompleted(completed: Boolean) {
@@ -66,6 +67,10 @@ class DataStoreSettingsStore(
 
   override suspend fun setRecordHistory(enabled: Boolean) {
     dataStore.edit { prefs -> prefs[KEY_RECORD_HISTORY] = enabled }
+  }
+
+  override suspend fun setDebugLoggingEnabled(enabled: Boolean) {
+    dataStore.edit { prefs -> prefs[KEY_DEBUG_LOGGING_ENABLED] = enabled }
   }
 
   override suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String) {
@@ -140,6 +145,7 @@ class DataStoreSettingsStore(
     private val KEY_AI_TOTAL_TOKENS = longPreferencesKey("ai_total_tokens")
     private val KEY_AI_TOTAL_COST_MICROS = longPreferencesKey("ai_total_cost_micros")
     private val KEY_AI_COST_REPORTED = booleanPreferencesKey("ai_cost_reported")
+    private val KEY_DEBUG_LOGGING_ENABLED = booleanPreferencesKey("debug_logging_enabled")
 
     /** 使用默认 DataStore 文件（`files/datastore/gitnote_settings.preferences_pb`）的进程级单例实现。 */
     fun create(

@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -32,6 +33,8 @@ import kotlinx.coroutines.sync.withLock
  * - 当前在 GitHub Star 来源且账号已登录时，首次进入该来源 / 登录后自动 refreshStarredRepos(false)，
  *   同一账号只自动同步一次，避免账号 Flow 重发导致重复网络请求。
  * - 顶部刷新按钮 / 下拉刷新统一走 force = true；失败只记录 [LibraryUiState.refreshError] 并保留旧数据。
+ * - 手动刷新成功且当前来源有“有更新”项目时，给一次 [LibraryNotice.UpdatesAvailable] 顶部轻提示；
+ *   进入页面的自动检查不弹，避免每次进入都重复提示。
  */
 class LibraryViewModel(
   private val repository: GitNoteRepository,
@@ -149,7 +152,7 @@ class LibraryViewModel(
     viewModelScope.launch {
       val result = call { repository.setSaved(card.repo.id, target) }
       if (result is AppResult.Failure) {
-        _uiState.update { it.copy(notice = LibraryNotice.SAVE_FAILED) }
+        _uiState.update { it.copy(notice = LibraryNotice.SaveFailed) }
       }
     }
   }
@@ -159,10 +162,14 @@ class LibraryViewModel(
     val state = _uiState.value
     when (state.source) {
       LibrarySource.SAVED ->
-        viewModelScope.launch { runRefresh(force = true, syncStar = false, syncUpdates = true) }
+        viewModelScope.launch {
+          runRefresh(force = true, syncStar = false, syncUpdates = true, notifyUpdates = true)
+        }
       LibrarySource.STAR -> {
         if (state.isLoggedIn) {
-          viewModelScope.launch { runRefresh(force = true, syncStar = true, syncUpdates = true) }
+          viewModelScope.launch {
+            runRefresh(force = true, syncStar = true, syncUpdates = true, notifyUpdates = true)
+          }
         }
       }
     }
@@ -200,7 +207,12 @@ class LibraryViewModel(
     viewModelScope.launch { runRefresh(force = false, syncStar = true, syncUpdates = false) }
   }
 
-  private suspend fun runRefresh(force: Boolean, syncStar: Boolean, syncUpdates: Boolean) {
+  private suspend fun runRefresh(
+    force: Boolean,
+    syncStar: Boolean,
+    syncUpdates: Boolean,
+    notifyUpdates: Boolean = false,
+  ) {
     refreshMutex.withLock {
       _uiState.update { it.copy(isRefreshing = true, refreshError = null) }
       var error: AppError? = null
@@ -214,10 +226,34 @@ class LibraryViewModel(
           if (updateResult is AppResult.Failure) error = updateResult.error
         }
       } finally {
-        _uiState.update { it.copy(isRefreshing = false, refreshError = error) }
+        // 只在手动刷新成功时提示；重新读取当前来源的观察数据，避免与 Room Flow 的异步派发抢时序。
+        val notice =
+          if (error == null && syncUpdates && notifyUpdates) {
+            val count =
+              try {
+                currentSourceUpdateCount()
+              } catch (e: CancellationException) {
+                throw e
+              } catch (_: Throwable) {
+                0
+              }
+            if (count > 0) LibraryNotice.UpdatesAvailable(count) else null
+          } else {
+            null
+          }
+        _uiState.update {
+          it.copy(isRefreshing = false, refreshError = error, notice = notice ?: it.notice)
+        }
       }
     }
   }
+
+  /** 当前来源的“有更新”项目数；与页面过滤条显示的数字同一口径。 */
+  private suspend fun currentSourceUpdateCount(): Int =
+    when (_uiState.value.source) {
+      LibrarySource.SAVED -> repository.observeSavedRepos().first().count { it.hasUpdate }
+      LibrarySource.STAR -> repository.observeStarRepos().first().count { it.hasUpdate }
+    }
 
   private inline fun updateSource(
     source: LibrarySource,

@@ -58,6 +58,7 @@ class LibraryViewModelTest {
     val setSavedCalls = mutableListOf<Pair<Long, Boolean>>()
 
     var updatesResult: AppResult<Int> = AppResult.Success(0)
+    var onRefreshUpdates: (() -> Unit)? = null
     var starResult: AppResult<Unit> = AppResult.Success(Unit)
     var setSavedResult: AppResult<Unit> = AppResult.Success(Unit)
 
@@ -79,6 +80,7 @@ class LibraryViewModelTest {
 
     override suspend fun refreshUpdates(force: Boolean): AppResult<Int> {
       refreshUpdatesForces += force
+      onRefreshUpdates?.invoke()
       return updatesResult
     }
 
@@ -359,6 +361,50 @@ class LibraryViewModelTest {
     assertTrue(repository.refreshStarForces.isEmpty())
   }
 
+  @Test
+  fun `manual saved refresh shows update notice with current source count and consumes it`() =
+    runTest(dispatcher) {
+      val repository =
+        FakeLibraryRepository().apply {
+          saved.value = listOf(card(1, "Alpha"), card(2, "Beta"))
+          star.value = listOf(card(3, "Gamma", starred = true))
+          updatesResult = AppResult.Success(2)
+          onRefreshUpdates = {
+            saved.value =
+              listOf(
+                card(1, "Alpha", hasUpdate = true),
+                card(2, "Beta", hasUpdate = true),
+              )
+            star.value = listOf(card(3, "Gamma", starred = true, hasUpdate = true))
+          }
+        }
+      val viewModel = LibraryViewModel(repository)
+      advanceUntilIdle()
+      // 进入页面的自动检查不弹顶部提示。
+      assertNull(viewModel.uiState.value.notice)
+
+      viewModel.onRefresh()
+      advanceUntilIdle()
+
+      // 只统计当前 SAVED 来源的 2 个有更新项目，Star 的 1 个不混入。
+      assertEquals(LibraryNotice.UpdatesAvailable(2), viewModel.uiState.value.notice)
+      viewModel.onNoticeShown()
+      assertNull(viewModel.uiState.value.notice)
+    }
+
+  @Test
+  fun `auto update check with existing updates does not show top notice`() = runTest(dispatcher) {
+    val repository =
+      FakeLibraryRepository().apply {
+        saved.value = listOf(card(1, "Alpha", hasUpdate = true), card(2, "Beta"))
+      }
+    val viewModel = LibraryViewModel(repository)
+    advanceUntilIdle()
+
+    assertEquals(listOf(false), repository.refreshUpdatesForces)
+    assertNull(viewModel.uiState.value.notice)
+  }
+
   // ---------------------------------------------------------------------------
   // 刷新失败：保留旧数据 + 暴露错误
   // ---------------------------------------------------------------------------
@@ -473,7 +519,7 @@ class LibraryViewModelTest {
       advanceUntilIdle()
 
       assertEquals(listOf(1L to false), repository.setSavedCalls)
-      assertEquals(LibraryNotice.SAVE_FAILED, viewModel.uiState.value.notice)
+      assertEquals(LibraryNotice.SaveFailed, viewModel.uiState.value.notice)
 
       viewModel.onNoticeShown()
       assertNull(viewModel.uiState.value.notice)

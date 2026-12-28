@@ -1,5 +1,7 @@
 package com.gitnote.app.app
 
+import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +32,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.gitnote.app.GitNoteApplication
+import com.gitnote.app.core.common.DebugLog
 import com.gitnote.app.core.designsystem.components.BottomNavBar
 import com.gitnote.app.core.designsystem.components.MainTab
 import com.gitnote.app.core.designsystem.theme.GitNoteTheme
@@ -67,6 +70,20 @@ fun GitNoteApp(container: AppContainer? = null) {
     repository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
   var openAuthAfterOnboarding by rememberSaveable { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
+
+  // debug 日志：应用根统一收集事件；开关设置变化时同步到进程内日志总线（release 永远关闭）。
+  LaunchedEffect(Unit) {
+    DebugLog.setSink { line -> Log.d("GitNoteDebug", line) }
+    DebugLog.events.collect { event ->
+      Toast.makeText(context, event.text.take(400), Toast.LENGTH_LONG).show()
+    }
+  }
+  LaunchedEffect(settings?.debugLoggingEnabled) {
+    val current = settings
+    if (current != null) {
+      DebugLog.setEnabled(current.debugLoggingEnabled)
+    }
+  }
 
   GitNoteTheme {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

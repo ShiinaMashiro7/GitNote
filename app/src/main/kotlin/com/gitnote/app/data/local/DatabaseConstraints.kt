@@ -270,8 +270,15 @@ object DatabaseConstraints {
   /** 所有触发器名（22 个：11 表 × INSERT/UPDATE）。 */
   val TRIGGER_NAMES: List<String> = TRIGGER_SQL.mapNotNull { TRIGGER_NAME_REGEX.find(it)?.groupValues?.get(1) }
 
-  /** 幂等安装全部触发器（`CREATE TRIGGER IF NOT EXISTS`）。 */
+  /**
+   * 安装全部触发器：先删除同名旧触发器再重建。
+   *
+   * 不能只用 `CREATE TRIGGER IF NOT EXISTS`：APK 覆盖升级时旧数据库里仍保留上一版的触发器定义，
+   * IF NOT EXISTS 会静默跳过，导致新的 CHECK 规则（例如允许 `readme_translation_block`）不生效。
+   * 每次 onOpen 重建 22 个触发器，保证升级后规则与当前代码一致。
+   */
   fun install(db: SupportSQLiteDatabase) {
+    for (name in TRIGGER_NAMES) db.execSQL("DROP TRIGGER IF EXISTS $name")
     for (sql in TRIGGER_SQL) db.execSQL(sql)
   }
 
@@ -280,15 +287,16 @@ object DatabaseConstraints {
     for (name in TRIGGER_NAMES) db.execSQL("DROP TRIGGER IF EXISTS $name")
   }
 
-  /** 新版 `SQLiteConnection` 路径（Room 2.8 默认连接管理器）的安装入口。 */
+  /** 新版 `SQLiteConnection` 路径（Room 2.8 默认连接管理器）的安装入口；同样先删后建以覆盖旧定义。 */
   fun install(connection: SQLiteConnection) {
+    for (name in TRIGGER_NAMES) connection.execSQL("DROP TRIGGER IF EXISTS $name")
     for (sql in TRIGGER_SQL) connection.execSQL(sql)
   }
 
   /**
    * 在 Room 建表后与每次打开时安装约束；onOpen 同时再确认外键开启。
    * 同时覆盖 `SQLiteConnection`（Room 2.8 默认/Driver 路径）与 `SupportSQLiteDatabase`（旧路径）回调，
-   * 两条路径都能安装触发器；`IF NOT EXISTS` 保证重复调用无害。
+   * 两条路径都能安装触发器；安装时会先删除再重建，保证 APK 升级后旧定义被替换。
    */
   val callback: RoomDatabase.Callback = object : RoomDatabase.Callback() {
     override fun onCreate(db: SupportSQLiteDatabase) {
