@@ -52,7 +52,19 @@ class FakeSecretStoreTest {
 
     assertEquals("ai_api_key", SecretStore.AI_API_KEY)
     assertEquals("github_token", SecretStore.GITHUB_TOKEN)
-    assertEquals(listOf("ai_api_key", "github_token"), SecretStore.ALL_KEYS)
+    assertEquals("github_refresh_token", SecretStore.GITHUB_REFRESH_TOKEN)
+    assertEquals("github_token_expires_at", SecretStore.GITHUB_TOKEN_EXPIRES_AT)
+    assertEquals("github_refresh_token_expires_at", SecretStore.GITHUB_REFRESH_TOKEN_EXPIRES_AT)
+    assertEquals(
+      listOf(
+        "ai_api_key",
+        "github_token",
+        "github_refresh_token",
+        "github_token_expires_at",
+        "github_refresh_token_expires_at",
+      ),
+      SecretStore.ALL_KEYS,
+    )
   }
 
   @Test

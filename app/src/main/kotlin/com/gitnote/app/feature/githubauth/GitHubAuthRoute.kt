@@ -23,9 +23,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -362,9 +364,19 @@ private fun WaitingContent(
   val userCode = flow.device.userCode
   var copiedCode by remember(userCode) { mutableStateOf<String?>(null) }
   var openFailed by remember(flow.device.deviceCode) { mutableStateOf(false) }
+  // 每个新的用户码只自动唤起一次系统浏览器；旋转/重组后由 saveable 记住，避免反复跳转。
+  // 用户码本身已在页面明文展示，不作为访问令牌保存。
+  var autoOpenedUserCode by rememberSaveable { mutableStateOf<String?>(null) }
   val copied = copiedCode == userCode
   val url = flow.url
   val expiringSoon = flow.remainingSeconds <= 60
+
+  LaunchedEffect(userCode, url) {
+    if (url != null && autoOpenedUserCode != userCode) {
+      autoOpenedUserCode = userCode
+      openFailed = runCatching { uriHandler.openUri(url) }.isFailure
+    }
+  }
 
   AccessTitle(stringResource(R.string.github_auth_waiting_title))
   Spacer(Modifier.height(10.dp))

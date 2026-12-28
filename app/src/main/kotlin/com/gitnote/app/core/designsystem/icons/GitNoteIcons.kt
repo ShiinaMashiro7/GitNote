@@ -162,6 +162,11 @@ object GitNoteIcons {
     strokeIcon("Refresh", "M21 4v6h-6m5.4-.6a8.8 8.8 0 1 0-.25 6")
   }
 
+  /** 警告 / 可能过期。 */
+  val Warning: ImageVector by lazy {
+    strokeIcon("Warning", "M12 3 2.5 20h19L12 3zM12 9v5m0 3v.5")
+  }
+
   /** 删除 / 清空。 */
   val Trash: ImageVector by lazy {
     strokeIcon("Trash", "M3 6h18M9 6V3h6v3M5.2 6l1 15h11.6l1-15M10 10v7m4-7v7")

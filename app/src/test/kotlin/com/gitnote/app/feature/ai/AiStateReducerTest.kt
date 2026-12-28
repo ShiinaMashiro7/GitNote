@@ -4,6 +4,8 @@ import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.model.AiResult
 import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.AppSettings
+import com.gitnote.app.core.model.CachedAiSummary
+import com.gitnote.app.core.model.SummaryFreshness
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -248,6 +250,120 @@ class AiStateReducerTest {
     val failed = reduceAiQuick(generating, AiQuickAction.GenerateFailed(4L, AppError.Timeout))
     assertEquals(AiQuickPhase.Failed(AppError.Timeout, AiQuickRetry.GENERATE), failed.phase)
     assertNull(failed.usageNotice)
+  }
+
+  // ---- AI 速览：新鲜度与重新分析 ----
+
+  private fun readyState(result: AiResult = AiResult("旧速览", cached = true)): AiQuickUiState {
+    var state = reduceAiQuick(AiQuickUiState(), AiQuickAction.CacheCheckStarted)
+    state = reduceAiQuick(state, AiQuickAction.CacheLoaded(state.requestId, result))
+    state = reduceAiQuick(state, AiQuickAction.FreshnessCheckStarted)
+    state =
+      reduceAiQuick(
+        state,
+        AiQuickAction.FreshnessLoaded(state.freshnessRequestId, SummaryFreshness()),
+      )
+    return state
+  }
+
+  @Test
+  fun freshnessLoadedMarksStaleWithReasonAndUnknownDoesNotPretendExpired() {
+    val staleBase = readyState()
+    var state = reduceAiQuick(staleBase, AiQuickAction.FreshnessCheckStarted)
+    state =
+      reduceAiQuick(
+        state,
+        AiQuickAction.FreshnessLoaded(state.freshnessRequestId, SummaryFreshness(readmeChanged = true)),
+      )
+    assertEquals(AiFreshnessStatus.STALE, state.freshness.status)
+    assertTrue(state.freshness.readmeChanged)
+    assertTrue(state.phase is AiQuickPhase.Ready)
+
+    val unknownBase = readyState()
+    var unknown = reduceAiQuick(unknownBase, AiQuickAction.FreshnessCheckStarted)
+    unknown =
+      reduceAiQuick(
+        unknown,
+        AiQuickAction.FreshnessLoaded(
+          unknown.freshnessRequestId,
+          SummaryFreshness(remoteError = AppError.Offline),
+        ),
+      )
+    assertEquals(AiFreshnessStatus.UNKNOWN, unknown.freshness.status)
+    assertFalse(unknown.freshness.isStale)
+
+    // 过期检查编号的结果不能覆盖当前状态
+    val before = unknown
+    val late = reduceAiQuick(unknown, AiQuickAction.FreshnessLoaded(1L, SummaryFreshness(readmeChanged = true)))
+    assertEquals(before, late)
+  }
+
+  @Test
+  fun freshnessReplacementSwitchesToNewCachedResultAndClearsWarning() {
+    var state = reduceAiQuick(readyState(), AiQuickAction.FreshnessCheckStarted)
+    val replacement =
+      CachedAiSummary(
+        cacheKey = "new",
+        result = AiResult("新速览", cached = true),
+        readmeSha = "b".repeat(40),
+        model = "m",
+        targetLanguage = "zh-CN",
+        provider = "p",
+        endpointFingerprint = "e",
+        promptVersion = 1,
+        preprocessVersion = 1,
+        createdAt = 2L,
+        configMatchesCurrent = true,
+      )
+    state =
+      reduceAiQuick(
+        state,
+        AiQuickAction.FreshnessLoaded(
+          state.freshnessRequestId,
+          SummaryFreshness(readmeChanged = true, replacement = replacement),
+        ),
+      )
+    assertEquals(AiQuickPhase.Ready(replacement.result, fromCache = true), state.phase)
+    assertEquals(replacement, state.summary)
+    assertEquals(AiFreshnessStatus.FRESH, state.freshness.status)
+  }
+
+  @Test
+  fun reanalysisKeepsOldResultWhileRunning_andFailurePreservesItAsUnknown() {
+    val base = readyState()
+    val oldPhase = base.phase
+    var state = reduceAiQuick(base, AiQuickAction.ReanalysisRequested(base.requestId + 1))
+    assertTrue(state.regenerating)
+    assertEquals(oldPhase, state.phase)
+
+    val requestId = state.requestId
+    // 重复点击不会开启新请求
+    assertEquals(state, reduceAiQuick(state, AiQuickAction.ReanalysisRequested(requestId + 1)))
+
+    state = reduceAiQuick(state, AiQuickAction.ReanalysisFailed(requestId, AppError.Offline))
+    assertFalse(state.regenerating)
+    assertEquals(oldPhase, state.phase)
+    assertEquals(AppError.Offline, state.reanalysisError)
+    assertEquals(AiFreshnessStatus.UNKNOWN, state.freshness.status)
+    assertNull(state.usageNotice)
+  }
+
+  @Test
+  fun reanalysisSuccessReplacesResultAndClearsFreshness() {
+    val base = readyState()
+    var state = reduceAiQuick(base, AiQuickAction.ReanalysisRequested(base.requestId + 1))
+    val requestId = state.requestId
+    val freshResult = AiResult("新速览", cached = false, tokensIn = 10, tokensOut = 5)
+    state =
+      reduceAiQuick(
+        state,
+        AiQuickAction.ReanalysisSucceeded(requestId, freshResult),
+      )
+    assertEquals(AiQuickPhase.Ready(freshResult, fromCache = false), state.phase)
+    assertEquals(AiFreshnessStatus.FRESH, state.freshness.status)
+    assertFalse(state.regenerating)
+    assertNull(state.reanalysisError)
+    assertNotNull(state.usageNotice)
   }
 
   // ---- AI 设置 reducer ----

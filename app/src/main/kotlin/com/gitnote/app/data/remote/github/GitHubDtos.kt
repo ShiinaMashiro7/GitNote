@@ -81,6 +81,8 @@ internal data class GitHubContentDto(
   val name: String? = null,
   val path: String? = null,
   val type: String? = null,
+  /** 文件内容的 Git blob SHA；根目录文件条目会返回，用于轻量校验 README 是否更新。 */
+  val sha: String? = null,
 )
 
 @Serializable
@@ -119,6 +121,10 @@ internal data class GitHubTokenResponseDto(
   @SerialName("access_token") val accessToken: String? = null,
   @SerialName("token_type") val tokenType: String? = null,
   val scope: String? = null,
+  /** 仅“会过期的用户访问令牌”响应携带；没有过期时为空。 */
+  @SerialName("refresh_token") val refreshToken: String? = null,
+  @SerialName("expires_in") val expiresIn: Int? = null,
+  @SerialName("refresh_token_expires_in") val refreshTokenExpiresIn: Int? = null,
   val error: String? = null,
   @SerialName("error_description") val errorDescription: String? = null,
   val interval: Int? = null,

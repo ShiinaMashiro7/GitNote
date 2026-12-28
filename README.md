@@ -2,7 +2,7 @@
 
 面向个人使用的 Android GitHub 项目发现应用：双列信息流发现开源项目、看 README、按需用 AI 生成速览、可选 AI 或本地离线翻译，留在本机收藏，并可连接自己的 GitHub 账号给项目加 Star。
 
-当前实现对应 **0.6**（`versionName 0.6.0`，`versionCode 6`）；界面以 V2 设计稿为准，产品规则和数据模型来自 V1 产品简报与本地数据库设计。
+当前实现对应 **0.7**（`versionName 0.7.0`，`versionCode 7`）；界面以 V2 设计稿为准，产品规则和数据模型来自 V1 产品简报与本地数据库设计。
 
 ## 文档
 
@@ -70,13 +70,19 @@ systemProp.https.proxyPort=...
 
 3. 重新构建后，在欢迎页/“我的”点“连接 GitHub”。未配置 Client ID 时应用会明确提示，不会伪造登录状态。只申请 `public_repo` scope，不申请 `repo`，也不内置 Client Secret。
 
+面向其他用户分发时，只需要发布者创建一次 OAuth App、启用 Device Flow，并把该应用的**公共 Client ID** 打进 APK；每个用户用自己的 GitHub 账号授权，不需要再提供 Client ID/Secret，也不需要自建后端。应用没有 Client Secret，不知道也不保存其他用户的 GitHub 密码。
+
+生成设备码后，应用会自动用系统浏览器打开一次验证地址（优先 `verification_uri_complete`，其中已带用户码）；浏览器未打开时仍保留“复制用户码”“打开 GitHub 授权页”的兜底按钮。授权页始终在 GitHub 官方页面完成，不嵌入 WebView；同一用户码只自动打开一次，避免旋转/重组反复跳转。
+
+如果 OAuth App 使用会过期的用户访问令牌，应用会把 `refresh_token`、访问令牌与刷新令牌的过期时间一并保存在 Android Keystore；访问令牌到期前约 5 分钟会自动刷新并写回新值。刷新令牌已被拒绝时会清理本机 GitHub 凭证；旧的非过期令牌仍按原方式工作。刷新只在需要时自动进行，不会延长或绕过 GitHub 的授权策略。
+
 ## 网络设置（App 内 HTTP 代理）
 
 在“我的 → 网络设置”可开启 App 内代理并填写主机与端口（仅支持无认证的 HTTP/HTTPS 代理）。保存后立即对 App 的共享 OkHttp 生效：GitHub REST / Device Flow、AI 请求以及 Coil 图片请求；关闭时跟随系统网络设置。该设置不修改系统代理，也不代理本地翻译语言包下载（由 Google Play 服务 / 系统 DownloadManager 处理）。主机只填域名或 IPv4/IPv6，不含协议与路径；端口范围为 1–65535。设置持久化，App 启动后由 `DynamicProxySelector` 读取最新配置，无需重启。
 
 ## AI（BYOK）
 
-在“我的 → AI 服务”填写 Base URL（默认 `https://api.deepseek.com`，必须 HTTPS）、模型名（默认 `deepseek-chat`）与自己的 API Key。Key 只在 Android Keystore 保护的本地存储中加密保存，界面只显示掩码，可移除；AI 只在用户显式点击生成时调用，不自动发送 README，也没有内置免费额度；打开 AI 速览时若 README 尚未加载，会先补拉一次 README，再检查缓存或生成。
+在“我的 → AI 服务”填写 Base URL（默认 `https://api.deepseek.com`，必须 HTTPS）、模型名（默认 `deepseek-chat`）与自己的 API Key。Key 只在 Android Keystore 保护的本地存储中加密保存，界面只显示掩码，可移除；AI 只在用户显式点击“开始分析/重新分析”等操作时调用，不自动发送 README，也没有内置免费额度。打开 AI 速览时不再为了查缓存而补拉 README，流程见下节。
 
 点击“获取模型”会用当前 Base URL 和本次输入（或已保存）的 Key 请求 OpenAI 兼容的 `GET /models`，成功后从内嵌列表点选即可回填模型名；服务商不支持该接口或返回空列表时仍可手动填写模型名。获取模型不会保存 Key，也不会发送任何 README 内容；选好模型后仍需点“保存配置”。
 
@@ -86,6 +92,16 @@ Debug 构建在“我的 → 偏好设置”提供“调试日志”开关：开
 
 
 选择“本地翻译”时不会显示 AI 用量提示，本地结果也不累计 Token/费用，不计入“AI 累计用量”。
+
+## AI 速览：本地优先与新鲜度提示
+
+AI 速览是独立的全屏页面，发现、热门、搜索、作者、收藏与详情页的 AI 入口都导航到这里，返回后回到来源位置。
+
+- **本地优先，打开即显示**：打开时只读取当前目标语言下本机最新的一份速览，不等待 README 网络请求。本地有就立即展示；本地没有则显示空态和“开始分析”，不会自动调用付费 AI。只有用户显式点击“开始分析”才会请求模型。
+- **后台只核对 README 原文和生成配置**：页面显示本地结果后，后台比较生成时的 `readme_sha` 与本机/远端当前 README 原文的 SHA，并比较模型、目标语言、provider、端点和 Prompt 版本。远端核对通过轻量 README 元数据接口只取文件 SHA，不下载正文；通常一次根目录 contents 请求（或回退一次 `/readme`），同一仓库 10 分钟内复用结果，重复进入不会反复消耗配额。这里比较的是 README 原文版本，不比较 AI 摘要正文。
+- **三种结论**：README SHA 相同且配置一致 → 不显示警告；README 变化 → 顶部黄色“可能过期”标识和提示条，说明当前速览基于旧版 README；仅模型/语言/服务配置变化 → 黄色“旧配置”提示；README 无法核对（离线、限流、超时等）→ 中性“待确认”和“重试检查”，不会误报为过期。若新 README 对应当前配置已经存在本地缓存，会直接换成那份较新的速览并清除警告。
+- **重新分析**：警告提示条和页面底部都提供“重新分析”，按钮旁说明调用模型可能产生 Token 费用。它会强制刷新 README，再用当前配置重新调用 AI 并绕过旧缓存；旧结果在请求期间保持显示。成功后替换结果并清除警告；失败时保留旧结果，提示错误，且不会把不确定的状态标成“已是最新”。
+- **不需要改数据库结构**：继续复用 `ai_result_cache` 中的 `readme_sha`、模型、语言、provider、端点、Prompt 版本和生成时间。README 换版时旧的 README 级 AI 缓存按既有外键策略级联清理；重新分析期间页面在内存中保留旧结果供继续阅读。
 
 ## 翻译引擎与离线语言包
 
@@ -131,7 +147,7 @@ Debug 构建在“我的 → 偏好设置”提供“调试日志”开关：开
 - README 中的相对图片地址与 GitHub raw 绝对图片地址统一解析到 jsDelivr CDN（`https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}`），因为 `raw.githubusercontent.com` 在部分网络会被 DNS 污染或阻断（本环境模拟器解析到 127.0.0.1）。已缓存的历史 raw 封面地址也会在图片请求时自动改写到 CDN。非 https 或加载失败的图片回退 alt 文本，不影响正文阅读。
 - 仓库封面：README 加载并写入缓存时，优先使用其中第一张**非徽章**图片更新封面——Markdown `![]()` 或 HTML `<img>` 按出现顺序提取，相对路径自动解析，代码块/行内代码内的图片不计入；`shields.io`、badgen、codecov、GitHub workflow 等徽章会跳过。列表不会后台预取 README，因此尚未打开过的仓库卡片先显示渐变 + 首字母占位；打开详情加载 README 后，封面会随缓存更新。README 没有可用图片时保持原逻辑（`coverUrl` 为空则用渐变 + 首字母兜底）。
 - 中文 README 优先：获取 README 时先读取仓库根目录文件列表，优先选择简体中文版（`README.zh-CN.md`、`README_CN.md`、`README_zh.md`、`README_zh-CN.md` 等），其次繁体中文版（`README.zh-TW.md`、`README_zh-Hant.md` 等），最后才是默认 README（`README.md` 等）；`README.ja.md` 等非中文语言变体忽略。根目录没有可识别 README 时回退 GitHub `/readme` 接口，保留 `.github/`、`docs/` 等位置；仅根目录中的中文 README 会被自动识别。
-- README 按需加载：列表只取仓库元数据，不后台预取 README；进入详情时调用 `refreshReadme`（无缓存、超过 24 小时或仓库有更新时抓取），正文写入 `readme_cache`（最多 300,000 字符 / 512 KiB），不保存 README 的原始 URL（图片地址在渲染时由 `owner/repo/branch` 解析）。点击 AI 速览时若 README 尚未加载，会先自动补拉一次再检查缓存或生成；确实没有 README 时才提示无可用 README。
+- README 按需加载：列表只取仓库元数据，不后台预取 README；进入详情时调用 `refreshReadme`（无缓存、超过 24 小时或仓库有更新时抓取），正文写入 `readme_cache`（最多 300,000 字符 / 512 KiB），不保存 README 的原始 URL（图片地址在渲染时由 `owner/repo/branch` 解析）。AI 速览页面只读本地已生成的速览，不会为了打开页面而补拉 README；只有用户点击“开始分析”时，若 README 尚未加载才会先补拉一次，随后计算缓存键或生成。重新分析会强制刷新 README，再用当前配置绕过缓存重新生成。
 - 译文按章节懒翻译：切到“译文”后不整篇请求，只对滑入可见/预取范围的分块逐块调用当前引擎（AI 或本地）；已译分块按内容 hash 与引擎/模型/provider 等维度缓存，未译/翻译中/失败时继续显示原文；失败块只有点击“重试本段”才重新请求。AI 引擎通过占位符保护代码块、行内代码与链接地址；本地引擎只把自然语言片段交给 NMT，Markdown/HTML 结构与其余内容按原样保留（详见上节）；超长章节只在结构之外的空行拆分（目标上限约 6000 字，单个不可拆块可超过）。README 换版时页面上的旧译文状态清空并取消在途块请求，内容未变的块可复用磁盘缓存。
 - 图片预加载：列表加载后用 Coil 预取封面和作者头像（`https://github.com/{login}.png`，重定向到 GitHub 头像服务）；详情页作者头像使用同一地址，列表里的作者页与作者搜索结果也会预取已显示的头像。
 

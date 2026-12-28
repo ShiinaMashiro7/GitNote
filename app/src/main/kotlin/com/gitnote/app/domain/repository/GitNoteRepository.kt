@@ -9,6 +9,7 @@ import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.Author
 import com.gitnote.app.core.model.AuthorRepoSort
 import com.gitnote.app.core.model.CacheStats
+import com.gitnote.app.core.model.CachedAiSummary
 import com.gitnote.app.core.model.DeviceCode
 import com.gitnote.app.core.model.DevicePollResult
 import com.gitnote.app.core.model.HistoryItem
@@ -18,6 +19,7 @@ import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
 import com.gitnote.app.core.model.SearchSort
+import com.gitnote.app.core.model.SummaryFreshness
 import com.gitnote.app.core.model.TranslationEngine
 import kotlinx.coroutines.flow.Flow
 
@@ -183,6 +185,35 @@ interface GitNoteRepository {
    * 已存在的 README 不额外刷新。
    */
   suspend fun generateAi(task: AiTask, repoId: Long): AppResult<AiResult>
+
+  /**
+   * 只读本地最新一份 README 速览（不要求 README 已缓存、不发起 GitHub/AI 请求）。
+   *
+   * 优先返回与当前 README + 当前配置完全匹配的速览；否则返回当前目标语言下最新生成的一份，
+   * 由 [configMatchesCurrent] 标明是否与当前配置一致。历史其他语言不参与主结果。
+   */
+  suspend fun latestCachedSummary(repoId: Long): AppResult<CachedAiSummary?>
+
+  /**
+   * 校验一份本地速览是否仍然适用。
+   *
+   * 顺序：先用本地当前 README SHA 与生成时的 `readme_sha` 比较；相同再轻量读取远端 README
+   * 文件 SHA（只取 SHA，不下载正文，结果在内存中节流复用）。不调用 AI，不比较 AI 摘要正文。
+   * 远端失败返回 [SummaryFreshness.remoteError]，而不是把结果误标为过期。
+   */
+  suspend fun checkSummaryFreshness(
+    repoId: Long,
+    cached: CachedAiSummary,
+  ): AppResult<SummaryFreshness>
+
+  /**
+   * 用户显式点击“重新分析”：强制刷新 README（[forceReadmeRefresh]=true 时）并绕过 AI 缓存，
+   * 用当前配置重新调用模型。成功后写入新缓存；失败不删除内存中正在展示的旧结果。
+   */
+  suspend fun regenerateSummary(
+    repoId: Long,
+    forceReadmeRefresh: Boolean,
+  ): AppResult<AiResult>
 
   /**
    * 懒翻译单个 README 片段（块级缓存，不要求 README 行已存在，也不依赖整篇 README SHA）。

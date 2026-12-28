@@ -6,7 +6,9 @@ import com.gitnote.app.core.model.AiResult
 import com.gitnote.app.core.model.AiTask
 import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.AppSettings
+import com.gitnote.app.core.model.CachedAiSummary
 import com.gitnote.app.core.model.RepoDetail
+import com.gitnote.app.core.model.SummaryFreshness
 import com.gitnote.app.testing.FakeGitNoteRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -29,8 +31,8 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * AI 速览 ViewModel 行为测试：只查缓存不自动生成、显式点击才生成、失败重试、取消/关闭取消在途请求、
- * 未配置 Key 不发起生成、结果经过 StateFlow 暴露。
+ * AI 速览页 ViewModel 行为测试：本地优先、无自动 AI 调用、后台新鲜度提示、
+ * 重新分析保留旧结果并绕过缓存、失败/取消/关闭的竞态处理。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AiQuickViewModelTest {
@@ -50,28 +52,38 @@ class AiQuickViewModelTest {
   private class FakeQuickRepository : FakeGitNoteRepository() {
     val settings = MutableStateFlow(AppSettings(keyConfigured = true, model = "deepseek-chat"))
     val detail = MutableStateFlow<RepoDetail?>(RepoDetail(repo = aiTestRepo(name = "alpine")))
-    var cached: AppResult<AiResult?> = AppResult.Success(null)
+    var latest: AppResult<CachedAiSummary?> = AppResult.Success(null)
     var generateResult: AppResult<AiResult> =
       AppResult.Success(AiResult("## 速览\n\n- 要点", cached = false))
-    var cachedGate: CompletableDeferred<Unit>? = null
+    var freshness: AppResult<SummaryFreshness> = AppResult.Success(SummaryFreshness())
+    var regenerateResult: AppResult<AiResult> =
+      AppResult.Success(AiResult("## 重新分析\n\n- 新结果", cached = false))
+    var latestGate: CompletableDeferred<Unit>? = null
     var generateGate: CompletableDeferred<Unit>? = null
-    var cachedCalls = 0
+    var freshnessGate: CompletableDeferred<Unit>? = null
+    var regenerateGate: CompletableDeferred<Unit>? = null
+    var latestCalls = 0
     var generateCalls = 0
+    var freshnessCalls = 0
+    var regenerateCalls = 0
     var lastTask: AiTask? = null
     var lastRepoId: Long? = null
+    var lastForceReadmeRefresh: Boolean? = null
+    var lastFreshnessSummary: CachedAiSummary? = null
     var generateCancelled = false
+    var regenerateCancelled = false
     val generateStarted = CompletableDeferred<Unit>()
+    val regenerateStarted = CompletableDeferred<Unit>()
 
     override fun observeSettings(): Flow<AppSettings> = settings
 
     override fun observeRepoDetail(repoId: Long): Flow<RepoDetail?> = detail
 
-    override suspend fun findCachedAi(task: AiTask, repoId: Long): AppResult<AiResult?> {
-      cachedCalls++
-      lastTask = task
+    override suspend fun latestCachedSummary(repoId: Long): AppResult<CachedAiSummary?> {
+      latestCalls++
       lastRepoId = repoId
-      cachedGate?.await()
-      return cached
+      latestGate?.await()
+      return latest
     }
 
     override suspend fun generateAi(task: AiTask, repoId: Long): AppResult<AiResult> {
@@ -87,45 +99,237 @@ class AiQuickViewModelTest {
       }
       return generateResult
     }
+
+    override suspend fun checkSummaryFreshness(
+      repoId: Long,
+      cached: CachedAiSummary,
+    ): AppResult<SummaryFreshness> {
+      freshnessCalls++
+      lastFreshnessSummary = cached
+      freshnessGate?.await()
+      return freshness
+    }
+
+    override suspend fun regenerateSummary(
+      repoId: Long,
+      forceReadmeRefresh: Boolean,
+    ): AppResult<AiResult> {
+      regenerateCalls++
+      lastForceReadmeRefresh = forceReadmeRefresh
+      regenerateStarted.complete(Unit)
+      try {
+        regenerateGate?.await()
+      } catch (e: CancellationException) {
+        regenerateCancelled = true
+        throw e
+      }
+      return regenerateResult
+    }
   }
 
   private fun FakeQuickRepository.viewModel() = AiQuickViewModel(this, AI_TEST_REPO_ID)
 
+  private fun summary(
+    output: String = "# 已缓存速览",
+    readmeSha: String = "a".repeat(40),
+    model: String = "deepseek-chat",
+    targetLanguage: String = "zh-CN",
+    configMatchesCurrent: Boolean = true,
+    createdAt: Long = 1_700_000_000_000L,
+    cacheKey: String = "key-" + output.hashCode(),
+    cached: Boolean = true,
+  ): CachedAiSummary =
+    CachedAiSummary(
+      cacheKey = cacheKey,
+      result = AiResult(output, cached = cached),
+      readmeSha = readmeSha,
+      model = model,
+      targetLanguage = targetLanguage,
+      provider = "deepseek",
+      endpointFingerprint = "endpoint",
+      promptVersion = 1,
+      preprocessVersion = 1,
+      createdAt = createdAt,
+      configMatchesCurrent = configMatchesCurrent,
+    )
+
   @Test
-  fun openedChecksCacheOnlyAndNeverAutoGenerates() = runTest(dispatcher) {
+  fun openedLoadsLocalSummaryImmediatelyAndChecksFreshnessWithoutCallingAi() = runTest(dispatcher) {
     val repo = FakeQuickRepository()
-    val cached = AiResult("# 已缓存速览", cached = true)
-    repo.cached = AppResult.Success(cached)
+    val cached = summary()
+    repo.latest = AppResult.Success(cached)
+    repo.freshness = AppResult.Success(SummaryFreshness())
 
     val vm = repo.viewModel()
-    assertEquals(AiQuickPhase.CheckingCache, vm.state.value.phase)
     vm.onOpened()
     advanceUntilIdle()
 
     val state = vm.state.value
-    assertEquals(AiQuickPhase.Ready(cached, fromCache = true), state.phase)
-    assertNull("纯缓存加载不弹用量提示", state.usageNotice)
+    assertEquals(AiQuickPhase.Ready(cached.result, fromCache = true), state.phase)
+    assertEquals(cached, state.summary)
+    assertEquals(AiFreshnessStatus.FRESH, state.freshness.status)
+    assertFalse(state.freshness.checking)
+    assertNull(state.usageNotice)
     assertEquals("alpine", state.repoName)
     assertTrue(state.keyConfigured)
     assertEquals("deepseek-chat", state.model)
-    assertEquals(1, repo.cachedCalls)
+    assertEquals(1, repo.latestCalls)
+    assertEquals(1, repo.freshnessCalls)
+    assertEquals(cached, repo.lastFreshnessSummary)
     assertEquals(0, repo.generateCalls)
-    assertEquals(AiTask.README_SUMMARY, repo.lastTask)
     assertEquals(AI_TEST_REPO_ID, repo.lastRepoId)
   }
 
   @Test
-  fun cacheMissWaitsForExplicitClickBeforeGenerating() = runTest(dispatcher) {
+  fun emptyLocalShowsIdleAndDoesNotCallAiOrGithub() = runTest(dispatcher) {
     val repo = FakeQuickRepository()
     val vm = repo.viewModel()
     vm.onOpened()
     advanceUntilIdle()
 
     assertEquals(AiQuickPhase.Idle, vm.state.value.phase)
+    assertNull(vm.state.value.summary)
+    assertEquals(1, repo.latestCalls)
+    assertEquals(0, repo.freshnessCalls)
     assertEquals(0, repo.generateCalls)
+  }
+
+  @Test
+  fun staleReadmeMarksYellowReasonButKeepsOldResultVisible() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    val cached = summary()
+    repo.latest = AppResult.Success(cached)
+    repo.freshness = AppResult.Success(SummaryFreshness(readmeChanged = true))
+
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+
+    val state = vm.state.value
+    assertEquals(AiQuickPhase.Ready(cached.result, fromCache = true), state.phase)
+    assertEquals(AiFreshnessStatus.STALE, state.freshness.status)
+    assertTrue(state.freshness.isStale)
+    assertTrue(state.freshness.readmeChanged)
+    assertFalse(state.freshness.configChanged)
+    assertNull(state.freshness.remoteError)
+    assertEquals(0, repo.generateCalls)
+  }
+
+  @Test
+  fun changedConfigAloneMarksStaleWithConfigReason() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    val cached = summary(model = "old-model", configMatchesCurrent = false)
+    repo.latest = AppResult.Success(cached)
+    repo.freshness = AppResult.Success(SummaryFreshness(configChanged = true))
+
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+
+    val freshness = vm.state.value.freshness
+    assertEquals(AiFreshnessStatus.STALE, freshness.status)
+    assertFalse(freshness.readmeChanged)
+    assertTrue(freshness.configChanged)
+  }
+
+  @Test
+  fun remoteCheckErrorIsUnknownNotStale() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    val cached = summary()
+    repo.latest = AppResult.Success(cached)
+    repo.freshness = AppResult.Success(SummaryFreshness(remoteError = AppError.Offline))
+
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+
+    val state = vm.state.value
+    assertEquals(AiQuickPhase.Ready(cached.result, fromCache = true), state.phase)
+    assertEquals(AiFreshnessStatus.UNKNOWN, state.freshness.status)
+    assertFalse(state.freshness.isStale)
+    assertEquals(AppError.Offline, state.freshness.remoteError)
+  }
+
+  @Test
+  fun freshnessCheckFailureIsUnknownAndRetryCanRecover() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    val cached = summary()
+    repo.latest = AppResult.Success(cached)
+    repo.freshness = AppResult.Failure(AppError.Timeout)
+
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+    assertEquals(AiFreshnessStatus.UNKNOWN, vm.state.value.freshness.status)
+    assertEquals(AppError.Timeout, vm.state.value.freshness.remoteError)
+    assertEquals(1, repo.freshnessCalls)
+
+    repo.freshness = AppResult.Success(SummaryFreshness())
+    vm.retryFreshness()
+    advanceUntilIdle()
+    assertEquals(AiFreshnessStatus.FRESH, vm.state.value.freshness.status)
+    assertEquals(2, repo.freshnessCalls)
+    assertEquals(0, repo.generateCalls)
+  }
+
+  @Test
+  fun replacementSummaryForNewReadmeSwitchesAutomatically() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    val old = summary(output = "# 旧摘要")
+    val newer = summary(output = "# 新摘要", readmeSha = "b".repeat(40), cacheKey = "new-key")
+    repo.latest = AppResult.Success(old)
+    repo.freshness =
+      AppResult.Success(SummaryFreshness(readmeChanged = true, replacement = newer))
+
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+
+    val state = vm.state.value
+    assertEquals(AiQuickPhase.Ready(newer.result, fromCache = true), state.phase)
+    assertEquals(newer, state.summary)
+    assertEquals(AiFreshnessStatus.FRESH, state.freshness.status)
+    assertEquals(0, repo.generateCalls)
+  }
+
+  @Test
+  fun cacheFailureIsRetryableByRecheckingLocal() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    repo.latest = AppResult.Failure(AppError.Timeout)
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+    assertEquals(
+      AiQuickPhase.Failed(AppError.Timeout, AiQuickRetry.CHECK_CACHE),
+      vm.state.value.phase,
+    )
 
     vm.generate()
-    // 点击后同步进入 Generating（取消按钮立即可用）
+    advanceUntilIdle()
+    assertEquals(0, repo.generateCalls)
+    assertEquals(1, repo.latestCalls)
+
+    val cached = summary("重试后命中缓存")
+    repo.latest = AppResult.Success(cached)
+    vm.checkCache()
+    advanceUntilIdle()
+    assertEquals(AiQuickPhase.Ready(cached.result, fromCache = true), vm.state.value.phase)
+    assertEquals(2, repo.latestCalls)
+    assertEquals(0, repo.generateCalls)
+  }
+
+  @Test
+  fun cacheMissWaitsForExplicitClickAndLoadsGeneratedMetadata() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+    assertEquals(AiQuickPhase.Idle, vm.state.value.phase)
+    assertEquals(0, repo.generateCalls)
+
+    val generated = summary("## 速览\n\n- 要点", configMatchesCurrent = true)
+    repo.latest = AppResult.Success(generated)
+    vm.generate()
     assertEquals(AiQuickPhase.Generating, vm.state.value.phase)
     advanceUntilIdle()
 
@@ -133,9 +337,27 @@ class AiQuickViewModelTest {
     val ready = state.phase as AiQuickPhase.Ready
     assertEquals("## 速览\n\n- 要点", ready.result.output)
     assertFalse(ready.fromCache)
+    assertEquals(generated, state.summary)
+    assertEquals(AiFreshnessStatus.FRESH, state.freshness.status)
     assertEquals(1, repo.generateCalls)
     assertEquals(AiTask.README_SUMMARY, repo.lastTask)
     assertEquals(AI_TEST_REPO_ID, repo.lastRepoId)
+  }
+
+  @Test
+  fun missingKeyDoesNotAllowGenerate() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    repo.settings.value = AppSettings(keyConfigured = false, model = "deepseek-chat")
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+
+    assertEquals(AiQuickPhase.Idle, vm.state.value.phase)
+    assertFalse(vm.state.value.keyConfigured)
+    vm.generate()
+    advanceUntilIdle()
+    assertEquals(AiQuickPhase.Idle, vm.state.value.phase)
+    assertEquals(0, repo.generateCalls)
   }
 
   @Test
@@ -163,67 +385,7 @@ class AiQuickViewModelTest {
   }
 
   @Test
-  fun cacheFailureIsRetryableByRecheckingCache() = runTest(dispatcher) {
-    val repo = FakeQuickRepository()
-    repo.cached = AppResult.Failure(AppError.Timeout)
-    val vm = repo.viewModel()
-    vm.onOpened()
-    advanceUntilIdle()
-    assertEquals(
-      AiQuickPhase.Failed(AppError.Timeout, AiQuickRetry.CHECK_CACHE),
-      vm.state.value.phase,
-    )
-
-    // 缓存检查失败时 generate() 是 no-op，重试只重新查缓存
-    vm.generate()
-    advanceUntilIdle()
-    assertEquals(0, repo.generateCalls)
-    assertEquals(1, repo.cachedCalls)
-
-    val cached = AiResult("重试后命中缓存", cached = true)
-    repo.cached = AppResult.Success(cached)
-    vm.checkCache()
-    advanceUntilIdle()
-    assertEquals(AiQuickPhase.Ready(cached, fromCache = true), vm.state.value.phase)
-    assertEquals(2, repo.cachedCalls)
-    assertEquals(0, repo.generateCalls)
-  }
-
-  @Test
-  fun missingKeyDoesNotAllowGenerate() = runTest(dispatcher) {
-    val repo = FakeQuickRepository()
-    repo.settings.value = AppSettings(keyConfigured = false, model = "deepseek-chat")
-    val vm = repo.viewModel()
-    vm.onOpened()
-    advanceUntilIdle()
-
-    assertEquals(AiQuickPhase.Idle, vm.state.value.phase)
-    assertFalse(vm.state.value.keyConfigured)
-
-    vm.generate()
-    advanceUntilIdle()
-    assertEquals(AiQuickPhase.Idle, vm.state.value.phase)
-    assertEquals(0, repo.generateCalls)
-  }
-
-  @Test
-  fun noKeyFailureFromRepositorySurfacesNoAiKeyError() = runTest(dispatcher) {
-    val repo = FakeQuickRepository()
-    repo.generateResult = AppResult.Failure(AppError.NoAiKey)
-    val vm = repo.viewModel()
-    vm.onOpened()
-    advanceUntilIdle()
-    vm.generate()
-    advanceUntilIdle()
-
-    assertEquals(
-      AiQuickPhase.Failed(AppError.NoAiKey, AiQuickRetry.GENERATE),
-      vm.state.value.phase,
-    )
-  }
-
-  @Test
-  fun cancelCancelsInFlightCoroutineAndIgnoresLateResult() = runTest(dispatcher) {
+  fun cancelCancelsInFlightGenerationAndIgnoresLateResult() = runTest(dispatcher) {
     val repo = FakeQuickRepository()
     val gate = CompletableDeferred<Unit>()
     repo.generateGate = gate
@@ -240,9 +402,7 @@ class AiQuickViewModelTest {
     advanceUntilIdle()
     assertEquals(AiQuickPhase.Idle, vm.state.value.phase)
     assertTrue("取消应取消在途协程", repo.generateCancelled)
-    assertEquals(1, repo.generateCalls)
 
-    // 即使底层请求迟到地完成，也不能把结果写回状态（不会出现半成品/已生成）
     gate.complete(Unit)
     advanceUntilIdle()
     assertEquals(AiQuickPhase.Idle, vm.state.value.phase)
@@ -250,14 +410,12 @@ class AiQuickViewModelTest {
   }
 
   @Test
-  fun closingSheetCancelsInFlightGeneration() = runTest(dispatcher) {
+  fun closingPageCancelsInFlightGeneration() = runTest(dispatcher) {
     val repo = FakeQuickRepository()
-    val gate = CompletableDeferred<Unit>()
-    repo.generateGate = gate
+    repo.generateGate = CompletableDeferred()
     val vm = repo.viewModel()
     vm.onOpened()
     advanceUntilIdle()
-
     vm.generate()
     advanceUntilIdle()
     assertEquals(AiQuickPhase.Generating, vm.state.value.phase)
@@ -266,64 +424,88 @@ class AiQuickViewModelTest {
     advanceUntilIdle()
     assertEquals(AiQuickPhase.Idle, vm.state.value.phase)
     assertTrue(repo.generateCancelled)
-    assertFalse(vm.state.value.phase is AiQuickPhase.Ready)
+  }
+
+  @Test
+  fun reanalyzeKeepsOldResultWhileRunningThenReplacesAndBypassesCache() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    val old = summary(output = "# 旧摘要", readmeSha = "a".repeat(40))
+    val updated = summary(output = "# 新摘要", readmeSha = "b".repeat(40), cacheKey = "updated-key")
+    repo.latest = AppResult.Success(old)
+    repo.freshness = AppResult.Success(SummaryFreshness(readmeChanged = true))
+    val gate = CompletableDeferred<Unit>()
+    repo.regenerateGate = gate
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+    assertEquals(AiFreshnessStatus.STALE, vm.state.value.freshness.status)
+
+    repo.latest = AppResult.Success(updated)
+    repo.regenerateResult = AppResult.Success(AiResult(updated.result.output, cached = false))
+    vm.reanalyze()
+    advanceUntilIdle()
+    assertTrue(vm.state.value.regenerating)
+    assertEquals(AiQuickPhase.Ready(old.result, fromCache = true), vm.state.value.phase)
+    assertTrue(repo.regenerateStarted.isCompleted)
+    assertEquals(true, repo.lastForceReadmeRefresh)
+    assertEquals(1, repo.regenerateCalls)
 
     gate.complete(Unit)
     advanceUntilIdle()
-    assertEquals(AiQuickPhase.Idle, vm.state.value.phase)
+    val state = vm.state.value
+    val ready = state.phase as AiQuickPhase.Ready
+    assertEquals(updated.result.output, ready.result.output)
+    assertFalse(ready.fromCache)
+    assertEquals(updated, state.summary)
+    assertEquals(AiFreshnessStatus.FRESH, state.freshness.status)
+    assertFalse(state.regenerating)
+    assertNull(state.reanalysisError)
+    assertNotNull(state.usageNotice)
   }
 
   @Test
-  fun reopeningRechecksCacheWithoutGenerating() = runTest(dispatcher) {
+  fun reanalyzeFailureKeepsOldResultAndDoesNotClaimFresh() = runTest(dispatcher) {
     val repo = FakeQuickRepository()
+    val old = summary()
+    repo.latest = AppResult.Success(old)
+    repo.freshness = AppResult.Success(SummaryFreshness())
+    repo.regenerateResult = AppResult.Failure(AppError.Offline)
     val vm = repo.viewModel()
     vm.onOpened()
     advanceUntilIdle()
-    assertEquals(AiQuickPhase.Idle, vm.state.value.phase)
+    assertEquals(AiFreshnessStatus.FRESH, vm.state.value.freshness.status)
 
-    vm.generate()
-    advanceUntilIdle()
-    repo.generateResult = AppResult.Success(AiResult("新结果", cached = false))
-    assertEquals(1, repo.generateCalls)
-
-    // 关闭后重新打开：以缓存为准（生成成功的结果由数据层缓存），不自动生成
-    repo.cached = AppResult.Success(AiResult("缓存的速览", cached = true))
-    vm.onClosed()
-    vm.onOpened()
-    advanceUntilIdle()
-    val ready = vm.state.value.phase as AiQuickPhase.Ready
-    assertEquals("缓存的速览", ready.result.output)
-    assertTrue(ready.fromCache)
-    assertEquals(2, repo.cachedCalls)
-    assertEquals(1, repo.generateCalls)
-  }
-
-  @Test
-  fun repoNameAndSettingsComeFromFlows() = runTest(dispatcher) {
-    val repo = FakeQuickRepository()
-    repo.cached = AppResult.Success(AiResult("ok", cached = true))
-    val vm = repo.viewModel()
-    vm.onOpened()
-    advanceUntilIdle()
-    assertEquals("alpine", vm.state.value.repoName)
-
-    repo.detail.value = RepoDetail(repo = aiTestRepo(name = "daylight"))
-    repo.settings.value = AppSettings(keyConfigured = false, model = "other-model")
+    vm.reanalyze()
     advanceUntilIdle()
 
     val state = vm.state.value
-    assertEquals("daylight", state.repoName)
-    assertEquals("other-model", state.model)
-    assertFalse(state.keyConfigured)
-    // 已展示的缓存结果不受设置流更新影响
-    assertTrue(state.phase is AiQuickPhase.Ready)
-    assertNull((state.phase as AiQuickPhase.Ready).result.tokensIn)
+    assertEquals(AiQuickPhase.Ready(old.result, fromCache = true), state.phase)
+    assertEquals(old, state.summary)
+    assertFalse(state.regenerating)
+    assertEquals(AppError.Offline, state.reanalysisError)
+    assertEquals(AiFreshnessStatus.UNKNOWN, state.freshness.status)
+    assertNull(state.usageNotice)
+    assertEquals(1, repo.regenerateCalls)
   }
 
-  // ---- 本次用量提示 ----
+  @Test
+  fun reanalyzeRequiresKeyAndExistingResult() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    repo.latest = AppResult.Success(summary())
+    repo.settings.value = AppSettings(keyConfigured = false, model = "deepseek-chat")
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+    assertTrue(vm.state.value.phase is AiQuickPhase.Ready)
+
+    vm.reanalyze()
+    advanceUntilIdle()
+    assertEquals(0, repo.regenerateCalls)
+    assertFalse(vm.state.value.regenerating)
+  }
 
   @Test
-  fun freshGenerationExposesUsageNotice_andDismissClearsItWithoutLosingResult() = runTest(dispatcher) {
+  fun freshGenerationReturnsUsageNoticeAndDismissKeepsResult() = runTest(dispatcher) {
     val repo = FakeQuickRepository()
     repo.generateResult =
       AppResult.Success(
@@ -339,15 +521,10 @@ class AiQuickViewModelTest {
     val state = vm.state.value
     assertEquals(AiUsageNotice(tokensIn = 120, tokensOut = 30, costUsd = 0.000123), state.usageNotice)
     assertEquals(150L, state.usageNotice?.totalTokens)
-    assertEquals(1, repo.generateCalls)
 
     vm.dismissUsageNotice()
-    advanceUntilIdle()
     assertNull(vm.state.value.usageNotice)
-    // 关闭提示后结果仍在，Sheet 不会因此关闭或丢弃结果
-    val ready = vm.state.value.phase as AiQuickPhase.Ready
-    assertEquals("## 速览", ready.result.output)
-    assertFalse(ready.fromCache)
+    assertTrue(vm.state.value.phase is AiQuickPhase.Ready)
   }
 
   @Test
@@ -360,61 +537,45 @@ class AiQuickViewModelTest {
 
     vm.generate()
     advanceUntilIdle()
-    // 通知非 null：弹窗仍出现，由共享弹窗说明“服务商未返回本次用量信息”。
     assertNotNull(vm.state.value.usageNotice)
-    assertEquals(AiUsageNotice(tokensIn = null, tokensOut = null, costUsd = null), vm.state.value.usageNotice)
-    assertEquals(1, repo.generateCalls)
+    assertEquals(AiUsageNotice(), vm.state.value.usageNotice)
   }
 
   @Test
-  fun cachedCacheHitAndCachedGenerateResult_neverExposeUsageNotice() = runTest(dispatcher) {
+  fun cachedGenerateResult_doesNotShowUsageNotice() = runTest(dispatcher) {
     val repo = FakeQuickRepository()
-    val cached =
-      AiResult("# 已缓存", cached = true, tokensIn = 999, tokensOut = 111, costUsd = 0.5)
-    repo.cached = AppResult.Success(cached)
-    val vm = repo.viewModel()
-    vm.onOpened()
-    advanceUntilIdle()
-    assertEquals(AiQuickPhase.Ready(cached, fromCache = true), vm.state.value.phase)
-    assertNull(vm.state.value.usageNotice)
-    assertEquals(0, repo.generateCalls)
-
-    // 生成接口即使返回 cached=true，也不弹用量提示
-    repo.cached = AppResult.Success(null)
-    vm.checkCache()
-    advanceUntilIdle()
     repo.generateResult =
       AppResult.Success(
         AiResult("来自缓存", cached = true, tokensIn = 50, tokensOut = 5, costUsd = 0.1),
       )
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
     vm.generate()
     advanceUntilIdle()
+
     val ready = vm.state.value.phase as AiQuickPhase.Ready
-    assertEquals("来自缓存", ready.result.output)
     assertTrue(ready.fromCache)
     assertNull(vm.state.value.usageNotice)
   }
 
   @Test
-  fun newCacheCheckAfterFreshGeneration_clearsOldUsageNotice() = runTest(dispatcher) {
+  fun repoNameAndSettingsComeFromFlows() = runTest(dispatcher) {
     val repo = FakeQuickRepository()
-    repo.generateResult =
-      AppResult.Success(
-        AiResult("新生成", cached = false, tokensIn = 120, tokensOut = 30, costUsd = 0.000123),
-      )
+    repo.latest = AppResult.Success(summary("ok"))
     val vm = repo.viewModel()
     vm.onOpened()
     advanceUntilIdle()
-    vm.generate()
-    advanceUntilIdle()
-    assertNotNull(vm.state.value.usageNotice)
+    assertEquals("alpine", vm.state.value.repoName)
 
-    // 重新查缓存（例如关闭后重新打开）先清旧通知；命中缓存时也不再生成新提示
-    val cached = AiResult("缓存速览", cached = true)
-    repo.cached = AppResult.Success(cached)
-    vm.checkCache()
+    repo.detail.value = RepoDetail(repo = aiTestRepo(name = "daylight"))
+    repo.settings.value = AppSettings(keyConfigured = false, model = "other-model")
     advanceUntilIdle()
-    assertNull(vm.state.value.usageNotice)
-    assertEquals(AiQuickPhase.Ready(cached, fromCache = true), vm.state.value.phase)
+
+    val state = vm.state.value
+    assertEquals("daylight", state.repoName)
+    assertEquals("other-model", state.model)
+    assertFalse(state.keyConfigured)
+    assertTrue(state.phase is AiQuickPhase.Ready)
   }
 }

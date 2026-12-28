@@ -13,6 +13,7 @@ import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.data.local.AiResultCacheEntity
 import com.gitnote.app.data.local.GitNoteDatabase
+import com.gitnote.app.data.local.ReadmeCacheEntity
 import com.gitnote.app.data.local.RepoCacheEntity
 import com.gitnote.app.data.local.StorageDefaults
 import com.gitnote.app.data.remote.ai.AiClient
@@ -29,6 +30,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -128,7 +130,7 @@ class ReadmeLocalizedFetchTest {
     return paths
   }
 
-  private fun readmeFileJson(): String {
+  private fun readmeFileJson(sha: String = "a".repeat(40)): String {
     val content = Base64.encodeToString(markdown.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
     return """
       {
@@ -137,9 +139,66 @@ class ReadmeLocalizedFetchTest {
         "name": "README.zh-CN.md",
         "path": "README.zh-CN.md",
         "content": "$content",
-        "sha": "${"a".repeat(40)}"
+        "sha": "$sha"
       }
     """.trimIndent()
+  }
+
+  private suspend fun seedReadme(sha: String = "a".repeat(40)) {
+    db.readmeDao().saveReadme(
+      ReadmeCacheEntity(
+        repoId = 101L,
+        contentSha = sha,
+        branch = "main",
+        readmePath = "README.zh-CN.md",
+        markdownText = markdown,
+        contentBytes = markdown.toByteArray(Charsets.UTF_8).size,
+        isTruncated = false,
+        fetchedAt = now,
+        lastUsedAt = now,
+      ),
+    )
+  }
+
+  private suspend fun seedSummary(
+    sha: String = "a".repeat(40),
+    output: String = "缓存速览",
+    model: String = AppSettings.DEFAULT_MODEL,
+    targetLang: String = "zh-CN",
+    createdAt: Long = now,
+  ) {
+    val settings = AppSettings(model = model, targetLanguage = targetLang)
+    val endpoint = CacheKeys.endpointFingerprint(settings.baseUrl)
+    val key =
+      CacheKeys.aiCacheKey(
+        task = AiTask.README_SUMMARY,
+        repoId = 101L,
+        readmeSha = sha,
+        targetLanguage = targetLang,
+        provider = settings.provider,
+        endpointFingerprint = endpoint,
+        model = model,
+        promptVersion = StorageDefaults.AI_PROMPT_VERSION,
+        preprocessVersion = StorageDefaults.AI_PREPROCESS_VERSION,
+      )
+    db.aiCacheDao().insert(
+      AiResultCacheEntity(
+        cacheKey = key,
+        repoId = 101L,
+        taskKind = AiTask.README_SUMMARY.dbValue,
+        readmeSha = sha,
+        sourceSha = sha,
+        targetLang = targetLang,
+        provider = settings.provider,
+        endpointFingerprint = endpoint,
+        model = model,
+        promptVersion = StorageDefaults.AI_PROMPT_VERSION,
+        preprocessVersion = StorageDefaults.AI_PREPROCESS_VERSION,
+        outputText = output,
+        createdAt = createdAt,
+        lastUsedAt = createdAt,
+      ),
+    )
   }
 
   @Test
@@ -277,6 +336,151 @@ class ReadmeLocalizedFetchTest {
   }
 
   @Test
+  fun latestCachedSummary_readsLocalExactCacheWithoutAnyNetworkRequest(): Unit = runBlocking {
+    seedRepo()
+    seedReadme()
+    seedSummary(output = "本地速览")
+    val repository = repository()
+
+    val summary = repository.latestCachedSummary(101L).expectSuccess()
+
+    assertNotNull(summary)
+    assertEquals("本地速览", summary!!.result.output)
+    assertTrue(summary.result.cached)
+    assertTrue(summary.configMatchesCurrent)
+    assertEquals("a".repeat(40), summary.readmeSha)
+    assertEquals(AppSettings.DEFAULT_MODEL, summary.model)
+    assertEquals(0, server.requestCount)
+    assertTrue(drainRequestPaths().isEmpty())
+  }
+
+  @Test
+  fun latestCachedSummary_prefersCurrentConfigAndFiltersTargetLanguage(): Unit = runBlocking {
+    seedRepo()
+    seedReadme()
+    // 旧模型的结果更新，但当前配置已有更早的缓存：应优先展示当前配置对应的结果。
+    seedSummary(output = "旧模型结果", model = "old-model", createdAt = now + 1000L)
+    seedSummary(output = "当前配置结果", createdAt = now - 1000L)
+    val current = repository().latestCachedSummary(101L).expectSuccess()
+    assertEquals("当前配置结果", current!!.result.output)
+    assertTrue(current.configMatchesCurrent)
+
+    // 当前目标语言为英文，只有中文速览时不跨语言拿来当主结果。
+    val english = repository(MemorySettingsStore(AppSettings(targetLanguage = "en")))
+    assertNull(english.latestCachedSummary(101L).expectSuccess())
+    assertEquals(0, server.requestCount)
+  }
+
+  @Test
+  fun checkSummaryFreshness_comparesRemoteReadmeShaAndThrottlesRepeatedChecks(): Unit = runBlocking {
+    seedRepo()
+    seedReadme()
+    seedSummary()
+    val repository = repository()
+    val cached = repository.latestCachedSummary(101L).expectSuccess()!!
+    val remoteSha = "b".repeat(40)
+    server.enqueue(
+      json(
+        """[{"name":"README.zh-CN.md","path":"README.zh-CN.md","type":"file","sha":"$remoteSha"}]""",
+      ),
+    )
+
+    val first = repository.checkSummaryFreshness(101L, cached).expectSuccess()
+    assertTrue(first.readmeChanged)
+    assertFalse(first.configChanged)
+    assertNull(first.remoteError)
+
+    // 10 分钟内重复检查复用内存中的远端 SHA，不再请求 GitHub。
+    val second = repository.checkSummaryFreshness(101L, cached).expectSuccess()
+    assertTrue(second.readmeChanged)
+    val paths = drainRequestPaths()
+    assertEquals(1, paths.size)
+    assertEquals("/repos/octocat/hello-world/contents?ref=main", paths.single())
+  }
+
+  @Test
+  fun checkSummaryFreshness_sameShaIsFreshAndRemoteErrorIsUnknown(): Unit = runBlocking {
+    seedRepo()
+    seedReadme()
+    seedSummary()
+    val cached = repository().latestCachedSummary(101L).expectSuccess()!!
+    assertNotNull(cached)
+
+    val freshRepo = repository()
+    server.enqueue(
+      json("""[{"name":"README.zh-CN.md","path":"README.zh-CN.md","type":"file","sha":"${"a".repeat(40)}"}]"""),
+    )
+    val fresh = freshRepo.checkSummaryFreshness(101L, cached).expectSuccess()
+    assertFalse(fresh.readmeChanged)
+    assertFalse(fresh.configChanged)
+    assertNull(fresh.remoteError)
+    drainRequestPaths()
+
+    server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message":"Server Error"}"""))
+    val failed = repository().checkSummaryFreshness(101L, cached).expectSuccess()
+    assertFalse(failed.readmeChanged)
+    assertFalse(failed.hasStaleReason)
+    assertTrue(failed.remoteError is AppError.Http)
+    drainRequestPaths()
+  }
+
+  @Test
+  fun checkSummaryFreshness_reportsChangedConfigEvenWhenReadmeIsSame(): Unit = runBlocking {
+    seedRepo()
+    seedReadme()
+    seedSummary(output = "旧配置", model = "old-model")
+    val cached = repository().latestCachedSummary(101L).expectSuccess()!!
+    assertFalse(cached.configMatchesCurrent)
+    server.enqueue(
+      json("""[{"name":"README.zh-CN.md","path":"README.zh-CN.md","type":"file","sha":"${"a".repeat(40)}"}]"""),
+    )
+
+    val freshness = repository().checkSummaryFreshness(101L, cached).expectSuccess()
+
+    assertFalse(freshness.readmeChanged)
+    assertTrue(freshness.configChanged)
+    assertTrue(freshness.hasStaleReason)
+    assertNull(freshness.remoteError)
+    drainRequestPaths()
+  }
+
+  @Test
+  fun regenerateSummary_refreshesReadmeBeforeBypassingCacheEvenWhenRefreshSucceedsButAiFails() =
+    runBlocking {
+      seedRepo()
+      seedReadme()
+      seedSummary(output = "旧缓存")
+      val newSha = "b".repeat(40)
+      server.enqueue(
+        json(
+          """[{"name":"README.zh-CN.md","path":"README.zh-CN.md","type":"file","sha":"$newSha"}]""",
+        ),
+      )
+      server.enqueue(json(readmeFileJson(newSha)))
+      val secrets = MemorySecretStore()
+      secrets.put(SecretStore.AI_API_KEY, "test-key")
+      // AI 端点指向本地拒绝连接的 https 端口：README 刷新应已完成，随后 AI 失败而不是命中旧缓存。
+      val settings =
+        MemorySettingsStore(
+          AppSettings(
+            baseUrl = "https://127.0.0.1:1",
+            keyConfigured = true,
+          ),
+        )
+      val repository = repository(settingsStore = settings, secretStore = secrets)
+
+      val failed = repository.regenerateSummary(101L, forceReadmeRefresh = true)
+      assertTrue("old cache must be bypassed; was $failed", failed is AppResult.Failure)
+      assertEquals(newSha, db.readmeDao().getReadme(101L)?.contentSha)
+      assertEquals(0, db.aiCacheDao().count())
+
+      val paths = drainRequestPaths()
+      assertEquals(2, paths.size)
+      assertTrue(paths[0].startsWith("/repos/octocat/hello-world/contents?"))
+      assertTrue(paths[1].startsWith("/repos/octocat/hello-world/contents/README.zh-CN.md?"))
+    }
+
+  @Test
   fun findCachedAi_summary_returnsReadmeMissing_whenRepoHasNoReadme(): Unit = runBlocking {
     seedRepo()
     // 根目录没有可识别 README 时 getReadme 还会回退 /readme；这里模拟两个位置都没有。
@@ -323,8 +527,8 @@ class ReadmeLocalizedFetchTest {
     )
   }
 
-  private class MemorySettingsStore : SettingsStore {
-    private val state = MutableStateFlow(AppSettings())
+  private class MemorySettingsStore(initial: AppSettings = AppSettings()) : SettingsStore {
+    private val state = MutableStateFlow(initial)
 
     override val settings: Flow<AppSettings> = state
 
@@ -379,3 +583,9 @@ class ReadmeLocalizedFetchTest {
     }
   }
 }
+
+private fun <T> AppResult<T>.expectSuccess(): T =
+  when (this) {
+    is AppResult.Success -> value
+    is AppResult.Failure -> throw AssertionError("expected success but was $error")
+  }

@@ -9,6 +9,7 @@ import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.Author
 import com.gitnote.app.core.model.AuthorRepoSort
 import com.gitnote.app.core.model.CacheStats
+import com.gitnote.app.core.model.CachedAiSummary
 import com.gitnote.app.core.model.DeviceCode
 import com.gitnote.app.core.model.DevicePollResult
 import com.gitnote.app.core.model.HistoryItem
@@ -18,6 +19,7 @@ import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
 import com.gitnote.app.core.model.SearchSort
+import com.gitnote.app.core.model.SummaryFreshness
 import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.domain.repository.GitNoteRepository
 import kotlinx.coroutines.flow.Flow
@@ -141,6 +143,19 @@ open class FakeGitNoteRepository : GitNoteRepository {
   override suspend fun findCachedAi(task: AiTask, repoId: Long): AppResult<AiResult?> = notStubbed("findCachedAi")
 
   override suspend fun generateAi(task: AiTask, repoId: Long): AppResult<AiResult> = notStubbed("generateAi")
+
+  override suspend fun latestCachedSummary(repoId: Long): AppResult<CachedAiSummary?> =
+    notStubbed("latestCachedSummary")
+
+  override suspend fun checkSummaryFreshness(
+    repoId: Long,
+    cached: CachedAiSummary,
+  ): AppResult<SummaryFreshness> = notStubbed("checkSummaryFreshness")
+
+  override suspend fun regenerateSummary(
+    repoId: Long,
+    forceReadmeRefresh: Boolean,
+  ): AppResult<AiResult> = notStubbed("regenerateSummary")
 
   override suspend fun translateReadmeBlock(
     repoId: Long,

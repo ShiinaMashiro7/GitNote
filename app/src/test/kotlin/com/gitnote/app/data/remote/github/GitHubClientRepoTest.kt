@@ -456,6 +456,79 @@ class GitHubClientRepoTest {
   }
 
   @Test
+  fun getReadmeMeta_usesSelectedRootFileShaWithSingleRequest(): Unit = runBlocking {
+    val defaultSha = "a".repeat(40)
+    val chineseSha = "b".repeat(40)
+    server.enqueue(
+      jsonResponse(
+        """[{"name":"README.md","path":"README.md","type":"file","sha":"$defaultSha"},{"name":"README.zh-CN.md","path":"README.zh-CN.md","type":"file","sha":"$chineseSha"}]""",
+      ),
+    )
+
+    val sha = client.getReadmeMeta("octocat", "hello-world", "main").expectSuccess()
+
+    assertEquals(chineseSha, sha)
+    val request = takeRequest()
+    assertEquals("/repos/octocat/hello-world/contents", request.requestUrl!!.encodedPath)
+    assertEquals("main", request.requestUrl!!.queryParameter("ref"))
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+    assertEquals(1, server.requestCount)
+  }
+
+  @Test
+  fun getReadmeMeta_fallsBackToLegacyReadmeShaOrNoReadme(): Unit = runBlocking {
+    val sha = "c".repeat(40)
+    server.enqueue(jsonResponse(contentsJson(directories = listOf(".github", "docs"))))
+    server.enqueue(jsonResponse("""{"name":"README.md","path":".github/README.md","type":"file","sha":"$sha"}"""))
+    assertEquals(sha, client.getReadmeMeta("octocat", "hello-world", "main").expectSuccess())
+    assertEquals("/repos/octocat/hello-world/contents", takeRequest().requestUrl!!.encodedPath)
+    assertEquals("/repos/octocat/hello-world/readme", takeRequest().requestUrl!!.encodedPath)
+
+    server.enqueue(jsonResponse("""{"message":"Not Found"}""", code = 404))
+    server.enqueue(jsonResponse("""{"message":"Not Found"}""", code = 404))
+    assertNull(client.getReadmeMeta("octocat", "no-readme", "main").expectSuccess())
+    assertEquals("/repos/octocat/no-readme/contents", takeRequest().requestUrl!!.encodedPath)
+    assertEquals("/repos/octocat/no-readme/readme", takeRequest().requestUrl!!.encodedPath)
+  }
+
+  @Test
+  fun getReadmeMeta_fetchesSelectedFileOnlyWhenRootShaIsMissing(): Unit = runBlocking {
+    val sha = "d".repeat(40)
+    server.enqueue(
+      jsonResponse("""[{"name":"README.md","path":"README.md","type":"file"}]"""),
+    )
+    server.enqueue(jsonResponse("""{"name":"README.md","type":"file","sha":"$sha"}"""))
+
+    assertEquals(sha, client.getReadmeMeta("octocat", "hello-world", "main").expectSuccess())
+    assertEquals("/repos/octocat/hello-world/contents", takeRequest().requestUrl!!.encodedPath)
+    assertEquals(
+      "/repos/octocat/hello-world/contents/README.md",
+      takeRequest().requestUrl!!.encodedPath,
+    )
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+  }
+
+  @Test
+  fun getReadmeMeta_doesNotSwallowErrorsOrInvalidSha(): Unit = runBlocking {
+    server.enqueue(jsonResponse("""{"message":"Forbidden"}""", code = 403))
+    assertTrue(client.getReadmeMeta("octocat", "hello-world", "main").expectFailure() is AppError)
+    takeRequest()
+
+    server.enqueue(jsonResponse("""[{"name":"README.md","type":"file","sha":"too-short"}]"""))
+    assertEquals(
+      AppError.Validation("README 校验值无效"),
+      client.getReadmeMeta("octocat", "hello-world", "main").expectFailure(),
+    )
+    takeRequest()
+
+    server.enqueue(jsonResponse(contentsJson(directories = listOf("docs"))))
+    server.enqueue(jsonResponse("""{"message":"Server Error"}""", code = 500))
+    assertTrue(client.getReadmeMeta("octocat", "hello-world", "main").expectFailure() is AppError.Http)
+    takeRequest()
+    takeRequest()
+  }
+
+  @Test
   fun getReadme_404ReturnsSuccessNullAndIsNotFailure(): Unit = runBlocking {
     server.enqueue(jsonResponse("""{"message":"Not Found"}""", code = 404))
     server.enqueue(jsonResponse("""{"message":"Not Found"}""", code = 404))

@@ -20,6 +20,7 @@ import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.Author
 import com.gitnote.app.core.model.AuthorRepoSort
 import com.gitnote.app.core.model.CacheStats
+import com.gitnote.app.core.model.CachedAiSummary
 import com.gitnote.app.core.model.DeviceCode
 import com.gitnote.app.core.model.DevicePollResult
 import com.gitnote.app.core.model.HistoryItem
@@ -29,6 +30,7 @@ import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
 import com.gitnote.app.core.model.SearchSort
+import com.gitnote.app.core.model.SummaryFreshness
 import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.core.model.TranslationLanguages
 import com.gitnote.app.core.network.NetworkProxyRules
@@ -108,7 +110,11 @@ class DefaultGitNoteRepository(
   private val feedLocks = ConcurrentHashMap<String, Mutex>()
   private val starLocks = ConcurrentHashMap<Long, Mutex>()
   private val aiLocks = ConcurrentHashMap<Long, Mutex>()
+  /** 同一仓库的 README 远端 SHA 探测串行化；结果为 null 表示远端没有 README。 */
+  private val readmeMetaLocks = ConcurrentHashMap<Long, Mutex>()
+  private val readmeMetaCache = ConcurrentHashMap<Long, RemoteReadmeMeta>()
   private val starredSyncMutex = Mutex()
+  private data class RemoteReadmeMeta(val sha: String?, val checkedAt: Long)
   private val updatesMutex = Mutex()
   private val starRecoveryMutex = Mutex()
   private val accountMutex = Mutex()
@@ -727,7 +733,7 @@ class DefaultGitNoteRepository(
     val now = timeProvider.now()
     return try {
       withContext(ioDispatcher) {
-        secretStore.put(SecretStore.GITHUB_TOKEN, auth.token)
+        saveGitHubSecrets(auth)
         try {
           db.withTransaction {
             // 新登录或重新授权：旧 Star 列表与旧账号绑定，清空后等待 Star 页完整同步。
@@ -748,7 +754,7 @@ class DefaultGitNoteRepository(
             )
           }
         } catch (e: Exception) {
-          runCatching { secretStore.delete(SecretStore.GITHUB_TOKEN) }
+          clearGitHubSecretsQuietly()
           throw e
         }
       }
@@ -769,6 +775,44 @@ class DefaultGitNoteRepository(
     }
   }
 
+  /**
+   * 保存访问令牌及其配套的刷新令牌/过期时间。非过期令牌没有新的刷新信息时删除旧值，
+   * 避免重新登录到非过期应用后继续使用上一账号的刷新令牌。
+   */
+  private suspend fun saveGitHubSecrets(auth: OAuthPollResult.Authorized) {
+    secretStore.put(SecretStore.GITHUB_TOKEN, auth.token)
+    if (auth.refreshToken != null) {
+      secretStore.put(SecretStore.GITHUB_REFRESH_TOKEN, auth.refreshToken)
+    } else {
+      secretStore.delete(SecretStore.GITHUB_REFRESH_TOKEN)
+    }
+    if (auth.accessTokenExpiresAt != null) {
+      secretStore.put(SecretStore.GITHUB_TOKEN_EXPIRES_AT, auth.accessTokenExpiresAt.toString())
+    } else {
+      secretStore.delete(SecretStore.GITHUB_TOKEN_EXPIRES_AT)
+    }
+    if (auth.refreshToken != null && auth.refreshTokenExpiresAt != null) {
+      secretStore.put(
+        SecretStore.GITHUB_REFRESH_TOKEN_EXPIRES_AT,
+        auth.refreshTokenExpiresAt.toString(),
+      )
+    } else {
+      secretStore.delete(SecretStore.GITHUB_REFRESH_TOKEN_EXPIRES_AT)
+    }
+  }
+
+  private suspend fun clearGitHubSecretsQuietly() {
+    for (key in GITHUB_SECRET_KEYS) {
+      runCatching { secretStore.delete(key) }
+    }
+  }
+
+  private suspend fun clearGitHubSecrets() {
+    for (key in GITHUB_SECRET_KEYS) {
+      secretStore.delete(key)
+    }
+  }
+
   override suspend fun refreshAccount(): AppResult<Account> {
     return accountMutex.withLock {
       safely {
@@ -777,7 +821,7 @@ class DefaultGitNoteRepository(
           is AppResult.Failure -> {
             if (r.error == AppError.Unauthorized) {
               withContext(ioDispatcher) {
-                secretStore.delete(SecretStore.GITHUB_TOKEN)
+                clearGitHubSecretsQuietly()
                 maintenanceDao.logoutCleanup()
               }
             }
@@ -812,7 +856,7 @@ class DefaultGitNoteRepository(
   override suspend fun logout(): AppResult<Unit> =
     safely {
       withContext(ioDispatcher) {
-        secretStore.delete(SecretStore.GITHUB_TOKEN)
+        clearGitHubSecretsQuietly()
         maintenanceDao.logoutCleanup()
       }
       AppResult.Success(Unit)
@@ -1177,6 +1221,146 @@ class DefaultGitNoteRepository(
     }
   }
 
+  override suspend fun latestCachedSummary(repoId: Long): AppResult<CachedAiSummary?> =
+    safely {
+      if (repoId <= 0L) return@safely AppResult.Failure(AppError.NotFound)
+      val settings = settingsStore.settings.first()
+      // 先尝试当前 README + 当前配置的精确缓存；命中时这份速览最相关，无需再比较旧记录。
+      val readmeSha = readmeDao.getReadmeSha(repoId)
+      val exact =
+        if (readmeSha != null) {
+          aiCacheDao.find(summaryCacheKey(repoId, readmeSha, settings))
+        } else {
+          null
+        }
+      val row =
+        exact
+          ?: aiCacheDao.findLatestForRepoTaskAndLanguage(
+            repoId = repoId,
+            taskKind = AiTask.README_SUMMARY.dbValue,
+            targetLang = settings.targetLanguage,
+          )
+          ?: return@safely AppResult.Success(null)
+      val now = timeProvider.now()
+      if (now > row.lastUsedAt) {
+        try {
+          aiCacheDao.touch(row.cacheKey, now)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          // 仅更新最近使用时间；失败不影响本地结果展示。
+        }
+      }
+      AppResult.Success(row.toCachedAiSummary(settings))
+    }
+
+  override suspend fun checkSummaryFreshness(
+    repoId: Long,
+    cached: CachedAiSummary,
+  ): AppResult<SummaryFreshness> =
+    safely {
+      if (repoId <= 0L) return@safely AppResult.Failure(AppError.NotFound)
+      val settings = settingsStore.settings.first()
+      val configChanged = !cached.matchesCurrentConfig(settings)
+      val localReadmeSha = readmeDao.getReadmeSha(repoId)
+      var readmeChanged =
+        cached.readmeSha == null ||
+          (localReadmeSha != null && localReadmeSha != cached.readmeSha)
+      var replacement: CachedAiSummary? = null
+      var remoteError: AppError? = null
+      if (!readmeChanged && cached.readmeSha != null) {
+        when (val remote = fetchRemoteReadmeSha(repoId)) {
+          is AppResult.Failure -> remoteError = remote.error
+          is AppResult.Success -> {
+            val remoteSha = remote.value
+            // 远端没有 README（null）也说明生成速览时的 README 已被移除，按已更新处理。
+            if (remoteSha == null || remoteSha != cached.readmeSha) {
+              readmeChanged = true
+              if (remoteSha != null) {
+                val key = summaryCacheKey(repoId, remoteSha, settings)
+                replacement = aiCacheDao.find(key)?.toCachedAiSummary(settings)
+              }
+            }
+          }
+        }
+      }
+      AppResult.Success(
+        SummaryFreshness(
+          readmeChanged = readmeChanged,
+          configChanged = configChanged,
+          replacement = replacement,
+          remoteError = remoteError,
+        ),
+      )
+    }
+
+  /**
+   * 轻量读取远端 README 的当前 SHA（不下载正文）。同一仓库 10 分钟内复用上次结果，
+   * 并发调用通过每仓库 Mutex 合并；失败不写缓存，下次进入可重试。
+   */
+  private suspend fun fetchRemoteReadmeSha(repoId: Long): AppResult<String?> {
+    val repo = repoDao.getRepo(repoId) ?: return AppResult.Failure(AppError.NotFound)
+    val now = timeProvider.now()
+    val lock = readmeMetaLocks.getOrPut(repoId) { Mutex() }
+    return lock.withLock {
+      val cached = readmeMetaCache[repoId]
+      if (cached != null && now - cached.checkedAt < README_META_CACHE_MS) {
+        return@withLock AppResult.Success(cached.sha)
+      }
+      when (val remote = github.getReadmeMeta(repo.ownerLogin, repo.repoName, repo.defaultBranch)) {
+        is AppResult.Failure -> remote
+        is AppResult.Success -> {
+          readmeMetaCache[repoId] = RemoteReadmeMeta(sha = remote.value, checkedAt = now)
+          AppResult.Success(remote.value)
+        }
+      }
+    }
+  }
+
+  private fun summaryCacheKey(repoId: Long, readmeSha: String, settings: AppSettings): String =
+    CacheKeys.aiCacheKey(
+      task = AiTask.README_SUMMARY,
+      repoId = repoId,
+      readmeSha = readmeSha,
+      targetLanguage = settings.targetLanguage,
+      provider = settings.provider,
+      endpointFingerprint = CacheKeys.endpointFingerprint(settings.baseUrl),
+      model = settings.model,
+      promptVersion = StorageDefaults.AI_PROMPT_VERSION,
+      preprocessVersion = StorageDefaults.AI_PREPROCESS_VERSION,
+    )
+
+  private fun AiResultCacheEntity.toCachedAiSummary(settings: AppSettings): CachedAiSummary {
+    val configMatches =
+      provider == settings.provider &&
+        endpointFingerprint == CacheKeys.endpointFingerprint(settings.baseUrl) &&
+        model == settings.model &&
+        targetLang == settings.targetLanguage &&
+        promptVersion == StorageDefaults.AI_PROMPT_VERSION &&
+        preprocessVersion == StorageDefaults.AI_PREPROCESS_VERSION
+    return CachedAiSummary(
+      cacheKey = cacheKey,
+      result = AiResult(outputText, cached = true, tokensIn, tokensOut),
+      readmeSha = readmeSha,
+      model = model,
+      targetLanguage = targetLang,
+      provider = provider,
+      endpointFingerprint = endpointFingerprint,
+      promptVersion = promptVersion,
+      preprocessVersion = preprocessVersion,
+      createdAt = createdAt,
+      configMatchesCurrent = configMatches,
+    )
+  }
+
+  private fun CachedAiSummary.matchesCurrentConfig(settings: AppSettings): Boolean =
+    provider == settings.provider &&
+      endpointFingerprint == CacheKeys.endpointFingerprint(settings.baseUrl) &&
+      model == settings.model &&
+      targetLanguage == settings.targetLanguage &&
+      promptVersion == StorageDefaults.AI_PROMPT_VERSION &&
+      preprocessVersion == StorageDefaults.AI_PREPROCESS_VERSION
+
   override suspend fun findCachedAi(task: AiTask, repoId: Long): AppResult<AiResult?> =
     safely {
       // 缓存键依赖 README SHA；README 尚未加载时先按需补拉（不要求 AI Key），
@@ -1196,7 +1380,26 @@ class DefaultGitNoteRepository(
       }
     }
 
-  override suspend fun generateAi(task: AiTask, repoId: Long): AppResult<AiResult> {
+  override suspend fun generateAi(task: AiTask, repoId: Long): AppResult<AiResult> =
+    generateAiInternal(task, repoId, bypassCache = false, forceReadmeRefresh = false)
+
+  override suspend fun regenerateSummary(
+    repoId: Long,
+    forceReadmeRefresh: Boolean,
+  ): AppResult<AiResult> =
+    generateAiInternal(
+      task = AiTask.README_SUMMARY,
+      repoId = repoId,
+      bypassCache = true,
+      forceReadmeRefresh = forceReadmeRefresh,
+    )
+
+  private suspend fun generateAiInternal(
+    task: AiTask,
+    repoId: Long,
+    bypassCache: Boolean,
+    forceReadmeRefresh: Boolean,
+  ): AppResult<AiResult> {
     if (repoId <= 0L) return failure(AppError.NotFound)
     return aiLocks.getOrPut(repoId) { Mutex() }.withLock {
       safely {
@@ -1207,21 +1410,35 @@ class DefaultGitNoteRepository(
           is AppResult.Failure -> return@safely v
           is AppResult.Success -> Unit
         }
-        // README 摘要/翻译改为详情页按需加载：仅在 README 尚未加载时先补拉一次。
-        // 已存在的 README 不额外刷新；补拉失败保留原始错误（离线/超时/限流/未授权等）。
-        when (val ensured = ensureReadmeForAi(task, repoId)) {
-          is AppResult.Failure -> return@safely ensured
-          is AppResult.Success -> Unit
+        if (forceReadmeRefresh) {
+          // “重新分析”必须先拿最新 README；磁盘仍保留旧 README 时不刷新会继续基于旧原文生成。
+          when (val refreshed = refreshReadme(repoId, force = true)) {
+            is AppResult.Failure -> return@safely refreshed
+            is AppResult.Success ->
+              if (refreshed.value == null) {
+                return@safely AppResult.Failure(AppError.Validation(AppError.README_MISSING))
+              }
+          }
+          readmeMetaCache.remove(repoId)
+        } else {
+          // README 摘要/翻译按需加载：仅在 README 尚未加载时先补拉一次。
+          // 已存在的 README 不额外刷新；补拉失败保留原始错误（离线/超时/限流/未授权等）。
+          when (val ensured = ensureReadmeForAi(task, repoId)) {
+            is AppResult.Failure -> return@safely ensured
+            is AppResult.Success -> Unit
+          }
         }
         val (cacheKey, context) = when (val keyResult = aiCacheKeyFor(task, repoId, settings)) {
           is AppResult.Failure -> return@safely keyResult
           is AppResult.Success -> keyResult.value
         }
-        val cached = aiCacheDao.findAndTouch(cacheKey, timeProvider.now())
-        if (cached != null) {
-          return@safely AppResult.Success(
-            AiResult(cached.outputText, cached = true, cached.tokensIn, cached.tokensOut),
-          )
+        if (!bypassCache) {
+          val cached = aiCacheDao.findAndTouch(cacheKey, timeProvider.now())
+          if (cached != null) {
+            return@safely AppResult.Success(
+              AiResult(cached.outputText, cached = true, cached.tokensIn, cached.tokensOut),
+            )
+          }
         }
         val repo = context.repo
         val readme = context.readme
@@ -2230,6 +2447,15 @@ class DefaultGitNoteRepository(
 
   companion object {
     private const val MAX_STARRED_PAGES = 100
+    /** README 远端 SHA 探测结果的内存节流时间；不持久化，失败不缓存。 */
+    private const val README_META_CACHE_MS = 10 * 60 * 1000L
+    private val GITHUB_SECRET_KEYS =
+      listOf(
+        SecretStore.GITHUB_TOKEN,
+        SecretStore.GITHUB_REFRESH_TOKEN,
+        SecretStore.GITHUB_TOKEN_EXPIRES_AT,
+        SecretStore.GITHUB_REFRESH_TOKEN_EXPIRES_AT,
+      )
     private const val MAX_AI_INPUT_CHARS = 80_000
     private const val LOCAL_PROVIDER = "local"
     private const val LOCAL_MODEL_NAME = "mlkit-v1"

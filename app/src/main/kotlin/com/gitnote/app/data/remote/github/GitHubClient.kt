@@ -383,6 +383,106 @@ class GitHubClient(
     return decodeReadme(dto, branch = ref)
   }
 
+  /**
+   * 轻量读取 README 当前 SHA，用于 AI 速览新鲜度校验；不下载 README 正文、不写本地缓存。
+   *
+   * 选择顺序与 [getReadme] 保持一致：先根目录 contents 选 README 并直接取该条目的 `sha`；
+   * 根目录无 README/404 或选中文件没有 `sha` 时回退 `/readme`，仍只解析 `sha`。
+   * 成功返回 SHA；`Success(null)` 表示仓库没有 README；其它错误原样返回（不误报为无 README）。
+   * 常见情况只消耗 1 次 GitHub 请求（根目录列表或 `/readme`）。
+   */
+  suspend fun getReadmeMeta(owner: String, repo: String, branch: String): AppResult<String?> {
+    validateRepoTarget(owner, repo)?.let { return AppResult.Failure(it) }
+    val ref = branch.trim()
+    if (ref.isEmpty()) return AppResult.Failure(AppError.Validation("分支不能为空"))
+    val normalizedOwner = owner.trim()
+    val normalizedRepo = repo.trim()
+    val token = resolveToken(null)
+
+    val contentsUrl = urlFor(
+      listOf("repos", normalizedOwner, normalizedRepo, "contents"),
+      listOf("ref" to ref),
+    ) ?: return invalidBaseUrlFailure()
+    val contentsResponse = when (val result = get(contentsUrl, token)) {
+      is AppResult.Success -> result.value
+      is AppResult.Failure -> return result
+    }
+    if (contentsResponse.code == 404) {
+      return fetchReadmeMetaFallback(normalizedOwner, normalizedRepo, ref, token)
+    }
+    if (contentsResponse.code !in 200..299) {
+      return AppResult.Failure(errorFor(contentsResponse, token))
+    }
+    val rootEntries = when (
+      val parsed = parseGitHubJson(
+        json,
+        contentsResponse.body,
+        ListSerializer(GitHubContentDto.serializer()),
+      )
+    ) {
+      is AppResult.Success -> parsed.value
+      is AppResult.Failure -> return parsed
+    }
+    val files = rootEntries.filter { it.type == "file" }
+    val selectedName = ReadmePreference.choose(files.mapNotNull { it.name })
+      ?: return fetchReadmeMetaFallback(normalizedOwner, normalizedRepo, ref, token)
+    val rootSha = files.firstOrNull { it.name == selectedName }?.sha?.trim()
+    if (!rootSha.isNullOrEmpty()) return validateReadmeMetaSha(rootSha)
+    // 根目录条目缺少 sha 时，只请求选中文件以取 sha；仍不读取/解码正文。
+    val fileUrl = urlFor(
+      listOf("repos", normalizedOwner, normalizedRepo, "contents") + selectedName.split('/'),
+      listOf("ref" to ref),
+    ) ?: return invalidBaseUrlFailure()
+    val fileResponse = when (val result = get(fileUrl, token)) {
+      is AppResult.Success -> result.value
+      is AppResult.Failure -> return result
+    }
+    if (fileResponse.code == 404) {
+      return fetchReadmeMetaFallback(normalizedOwner, normalizedRepo, ref, token)
+    }
+    if (fileResponse.code !in 200..299) {
+      return AppResult.Failure(errorFor(fileResponse, token))
+    }
+    val dto = when (
+      val parsed = parseGitHubJson(json, fileResponse.body, GitHubReadmeDto.serializer())
+    ) {
+      is AppResult.Success -> parsed.value
+      is AppResult.Failure -> return parsed
+    }
+    return validateReadmeMetaSha(dto.sha)
+  }
+
+  private suspend fun fetchReadmeMetaFallback(
+    owner: String,
+    repo: String,
+    ref: String,
+    token: String?,
+  ): AppResult<String?> {
+    val url = urlFor(
+      listOf("repos", owner, repo, "readme"),
+      listOf("ref" to ref),
+    ) ?: return invalidBaseUrlFailure()
+    val response = when (val result = get(url, token)) {
+      is AppResult.Success -> result.value
+      is AppResult.Failure -> return result
+    }
+    if (response.code == 404) return AppResult.Success(null)
+    if (response.code !in 200..299) return AppResult.Failure(errorFor(response, token))
+    val dto = when (
+      val parsed = parseGitHubJson(json, response.body, GitHubReadmeDto.serializer())
+    ) {
+      is AppResult.Success -> parsed.value
+      is AppResult.Failure -> return parsed
+    }
+    return validateReadmeMetaSha(dto.sha)
+  }
+
+  private fun validateReadmeMetaSha(raw: String?): AppResult<String?> {
+    val sha = raw?.trim().orEmpty()
+    if (sha.length !in 40..64) return AppResult.Failure(AppError.Validation("README 校验值无效"))
+    return AppResult.Success(sha)
+  }
+
   /** 旧的 README 端点：`GET /repos/{owner}/{repo}/readme?ref={branch}`；404 → Success(null)。 */
   private suspend fun fetchReadmeFallback(
     owner: String,

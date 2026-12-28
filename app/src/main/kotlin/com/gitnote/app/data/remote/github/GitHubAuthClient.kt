@@ -26,6 +26,10 @@ sealed interface OAuthPollResult {
     val token: String,
     val scopes: String,
     val account: Account,
+    /** 仅会过期的用户访问令牌响应携带；没有过期策略时为 null。 */
+    val refreshToken: String? = null,
+    val accessTokenExpiresAt: Long? = null,
+    val refreshTokenExpiresAt: Long? = null,
   ) : OAuthPollResult {
     override fun toString(): String =
       "Authorized(token=[REDACTED], scopes=$scopes, account=$account)"
@@ -34,6 +38,21 @@ sealed interface OAuthPollResult {
   data object Denied : OAuthPollResult
 
   data object Expired : OAuthPollResult
+}
+
+/**
+ * 刷新令牌或设备码换取的访问令牌包（不包含账号）。
+ * [refreshToken] 可能为 null：旧应用的非过期令牌，或刷新响应没有轮换刷新令牌。
+ */
+data class OAuthToken(
+  val accessToken: String,
+  val scopes: String? = null,
+  val refreshToken: String? = null,
+  val accessTokenExpiresAt: Long? = null,
+  val refreshTokenExpiresAt: Long? = null,
+) {
+  override fun toString(): String =
+    "OAuthToken(accessToken=[REDACTED], scopes=$scopes, hasRefreshToken=${refreshToken != null})"
 }
 
 /**
@@ -167,6 +186,9 @@ class GitHubAuthClient(
     // 优先沿用 token 端点的 X-OAuth-Scopes 响应头；没有时用 token 响应体的 scope。
     val scopesFromToken = response.header("X-OAuth-Scopes")
       ?: dto.scope?.trim()?.takeIf { it.isNotEmpty() }
+    val refreshToken = dto.refreshToken?.trim()?.takeIf { it.isNotEmpty() }
+    val accessTokenExpiresAt = expiresAt(now, dto.expiresIn)
+    val refreshTokenExpiresAt = expiresAt(now, dto.refreshTokenExpiresIn)
     return when (val accountResult = fetchAccount(token, scopesFromToken)) {
       is AppResult.Success -> {
         val account = accountResult.value
@@ -175,12 +197,68 @@ class GitHubAuthClient(
             token = token,
             scopes = scopesFromToken ?: account.scopes,
             account = account,
+            refreshToken = refreshToken,
+            accessTokenExpiresAt = accessTokenExpiresAt,
+            refreshTokenExpiresAt = refreshTokenExpiresAt,
           ),
         )
       }
       is AppResult.Failure -> AppResult.Failure(withoutToken(accountResult.error, token))
     }
   }
+
+  /**
+   * 使用刷新令牌换取新的访问令牌（过期用户令牌的刷新流程）。
+   *
+   * 请求体仅含 `client_id`、`grant_type=refresh_token`、`refresh_token`（无 client_secret）；
+   * 不调用 /user。响应缺少新 refresh_token 时由调用方保留旧值；本方法不打印令牌。
+   * `invalid_grant` / `bad_refresh_token` 等映射为 Unauthorized，网络/限流/HTTP 错误原样返回。
+   */
+  suspend fun refreshAccessToken(clientId: String, refreshToken: String): AppResult<OAuthToken> {
+    val id = clientId.trim()
+    val refresh = refreshToken.trim()
+    if (id.isEmpty()) return AppResult.Failure(AppError.Validation("GitHub Client ID 未配置"))
+    if (refresh.isEmpty()) return AppResult.Failure(AppError.Validation("刷新令牌为空"))
+    val url = oauthUrl(ACCESS_TOKEN_PATH)
+      ?: return AppResult.Failure(AppError.Validation("OAuth Base URL 无效"))
+    val form = FormBody.Builder()
+      .add("client_id", id)
+      .add("grant_type", REFRESH_GRANT_TYPE)
+      .add("refresh_token", refresh)
+      .build()
+    val response = when (
+      val result = executeGitHubRequest(httpClient, oauthPostRequest(url, form))
+    ) {
+      is AppResult.Success -> result.value
+      is AppResult.Failure -> return result
+    }
+    val now = System.currentTimeMillis()
+    if (response.code !in 200..299) return AppResult.Failure(response.toGitHubError(now))
+    val dto = when (
+      val parsed = parseGitHubJson(json, response.body, GitHubTokenResponseDto.serializer())
+    ) {
+      is AppResult.Success -> parsed.value
+      is AppResult.Failure -> return parsed
+    }
+    val error = dto.error?.trim()?.takeIf { it.isNotEmpty() }
+    if (error != null) return AppResult.Failure(oauthFailure(error, dto.errorDescription, now))
+    val token = dto.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+      ?: return AppResult.Failure(AppError.Validation("响应缺少 access_token"))
+    val scopes = response.header("X-OAuth-Scopes")
+      ?: dto.scope?.trim()?.takeIf { it.isNotEmpty() }
+    return AppResult.Success(
+      OAuthToken(
+        accessToken = token,
+        scopes = scopes,
+        refreshToken = dto.refreshToken?.trim()?.takeIf { it.isNotEmpty() },
+        accessTokenExpiresAt = expiresAt(now, dto.expiresIn),
+        refreshTokenExpiresAt = expiresAt(now, dto.refreshTokenExpiresIn),
+      ),
+    )
+  }
+
+  private fun expiresAt(now: Long, expiresInSeconds: Int?): Long? =
+    expiresInSeconds?.takeIf { it > 0 }?.let { now + it.toLong() * 1000L }
 
   private suspend fun fetchAccount(token: String, scopesOverride: String?): AppResult<Account> {
     val fetcher = accountFetcher
@@ -233,7 +311,9 @@ class GitHubAuthClient(
 
   private fun isUnauthorizedOAuthError(code: String): Boolean =
     code.equals("incorrect_client_credentials", ignoreCase = true) ||
-      code.equals("unauthorized_client", ignoreCase = true)
+      code.equals("unauthorized_client", ignoreCase = true) ||
+      code.equals("invalid_grant", ignoreCase = true) ||
+      code.equals("bad_refresh_token", ignoreCase = true)
 
   /** 账号获取失败时确保 token 不出现在错误文本中（防御自定义 accountFetcher 或未知异常回显）。 */
   private fun withoutToken(error: AppError, token: String): AppError {
@@ -257,6 +337,7 @@ class GitHubAuthClient(
     const val DEVICE_CODE_PATH: String = "/login/device/code"
     const val ACCESS_TOKEN_PATH: String = "/login/oauth/access_token"
     const val DEVICE_GRANT_TYPE: String = "urn:ietf:params:oauth:grant-type:device_code"
+    const val REFRESH_GRANT_TYPE: String = "refresh_token"
     const val DEFAULT_SLOW_DOWN_SECONDS: Int = 10
     const val DEFAULT_DEVICE_CODE_EXPIRES_IN_SECONDS: Int = 900
     const val DEFAULT_DEVICE_CODE_INTERVAL_SECONDS: Int = 5

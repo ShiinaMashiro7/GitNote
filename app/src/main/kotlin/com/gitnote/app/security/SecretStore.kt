@@ -1,8 +1,8 @@
 package com.gitnote.app.security
 
 /**
- * 凭证安全存储：GitHub Token / AI API Key 不进入 Room 或 DataStore。
- * Key 名使用 [AI_API_KEY]、[GITHUB_TOKEN]。
+ * 凭证安全存储：GitHub Token / 刷新令牌 / 过期时间 / AI API Key 不进入 Room 或 DataStore。
+ * Key 名见 [ALL_KEYS]。
  */
 interface SecretStore {
   /** 保存/覆盖明文 [value]（加密由实现负责）。 */
@@ -22,6 +22,19 @@ interface SecretStore {
   companion object {
     const val AI_API_KEY: String = "ai_api_key"
     const val GITHUB_TOKEN: String = "github_token"
-    val ALL_KEYS: List<String> = listOf(AI_API_KEY, GITHUB_TOKEN)
+    /** 会过期的用户访问令牌配套的刷新令牌；旧应用/非过期令牌可能没有。 */
+    const val GITHUB_REFRESH_TOKEN: String = "github_refresh_token"
+    /** 访问令牌过期时间（epoch 毫秒，字符串）；缺失表示非过期令牌。 */
+    const val GITHUB_TOKEN_EXPIRES_AT: String = "github_token_expires_at"
+    /** 刷新令牌过期时间（epoch 毫秒，字符串）；缺失表示未知。 */
+    const val GITHUB_REFRESH_TOKEN_EXPIRES_AT: String = "github_refresh_token_expires_at"
+    val ALL_KEYS: List<String> =
+      listOf(
+        AI_API_KEY,
+        GITHUB_TOKEN,
+        GITHUB_REFRESH_TOKEN,
+        GITHUB_TOKEN_EXPIRES_AT,
+        GITHUB_REFRESH_TOKEN_EXPIRES_AT,
+      )
   }
 }

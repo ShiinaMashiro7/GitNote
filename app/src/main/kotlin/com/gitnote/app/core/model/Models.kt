@@ -1,5 +1,7 @@
 package com.gitnote.app.core.model
 
+import com.gitnote.app.core.common.AppError
+
 /** 与 Room 缓存表对应的 GitHub 仓库元数据。 */
 data class Repository(
   val id: Long,
@@ -120,6 +122,44 @@ data class AiResult(
    */
   val billable: Boolean = true,
 )
+
+/**
+ * 本地最新一份 README 速览的展示与新鲜度元数据。
+ *
+ * [configMatchesCurrent] 在读取时按当前设置计算；[createdAt] 是生成时间，
+ * [readmeSha] 是生成时使用的 README 原文 SHA（用于和远端 README 比较，不比较 AI 摘要正文）。
+ */
+data class CachedAiSummary(
+  val cacheKey: String,
+  val result: AiResult,
+  val readmeSha: String?,
+  val model: String,
+  val targetLanguage: String,
+  val provider: String,
+  val endpointFingerprint: String,
+  val promptVersion: Int,
+  val preprocessVersion: Int,
+  val createdAt: Long,
+  val configMatchesCurrent: Boolean,
+)
+
+/**
+ * 一次速览新鲜度检查的结果。
+ *
+ * - [readmeChanged]：当前/远端 README 原文 SHA 与生成时不同；
+ * - [configChanged]：模型、目标语言、provider、端点或 Prompt 版本与生成时不同；
+ * - [replacement]：远端 README SHA 对应当前配置已有一份本地速览时提供，可直接换用；
+ * - [remoteError]：远端校验失败，仅表示“暂时无法确认”，不等于过期。
+ */
+data class SummaryFreshness(
+  val readmeChanged: Boolean = false,
+  val configChanged: Boolean = false,
+  val replacement: CachedAiSummary? = null,
+  val remoteError: AppError? = null,
+) {
+  val hasStaleReason: Boolean
+    get() = readmeChanged || configChanged
+}
 
 /** 展示本次 AI 调用花费的用量信息；字段为 null 表示服务商未返回。 */
 data class AiUsageNotice(

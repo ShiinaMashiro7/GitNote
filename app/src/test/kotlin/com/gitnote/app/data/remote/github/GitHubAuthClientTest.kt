@@ -490,6 +490,110 @@ class GitHubAuthClientTest {
   }
 
   @Test
+  fun pollDeviceFlow_authorizedParsesExpiringTokenFieldsWithoutSecret(): Unit = runBlocking {
+    server.enqueue(
+      jsonResponse(
+        """{"access_token":"gho_expiring_access","token_type":"bearer","scope":"public_repo","refresh_token":"ghr_refresh_1","expires_in":28800,"refresh_token_expires_in":15811200}""",
+      ),
+    )
+    server.enqueue(
+      jsonResponse(
+        userJson(id = 7, login = "octocat"),
+        headers = mapOf("X-OAuth-Scopes" to "public_repo"),
+      ),
+    )
+    val before = System.currentTimeMillis()
+    val authorized =
+      authClient.pollDeviceFlow("cid", "dev").expectSuccess() as OAuthPollResult.Authorized
+    val after = System.currentTimeMillis()
+
+    assertEquals("gho_expiring_access", authorized.token)
+    assertEquals("ghr_refresh_1", authorized.refreshToken)
+    assertNotNull(authorized.accessTokenExpiresAt)
+    assertNotNull(authorized.refreshTokenExpiresAt)
+    assertTrue(authorized.accessTokenExpiresAt!! in (before + 28_800_000L)..(after + 28_800_000L))
+    assertTrue(
+      authorized.refreshTokenExpiresAt!! in (before + 15_811_200_000L)..(after + 15_811_200_000L),
+    )
+    assertFalse(authorized.toString().contains("gho_expiring_access"))
+    assertFalse(authorized.toString().contains("ghr_refresh_1"))
+
+    val tokenRequest = takeRequest()
+    assertEquals("/login/oauth/access_token", tokenRequest.requestUrl!!.encodedPath)
+    assertFalse(tokenRequest.formParams().containsKey("client_secret"))
+    assertFalse(tokenRequest.formParams().containsKey("refresh_token"))
+    assertEquals("/user", takeRequest().requestUrl!!.encodedPath)
+  }
+
+  @Test
+  fun refreshAccessToken_postsRefreshGrantAndParsesRotatedTokens(): Unit = runBlocking {
+    server.enqueue(
+      jsonResponse(
+        """{"access_token":"gho_new_access","token_type":"bearer","scope":"public_repo","refresh_token":"ghr_new_refresh","expires_in":28800,"refresh_token_expires_in":15811200}""",
+        headers = mapOf("X-OAuth-Scopes" to "public_repo"),
+      ),
+    )
+    val before = System.currentTimeMillis()
+    val token = authClient.refreshAccessToken("client-id-123", "ghr_old_refresh").expectSuccess()
+    val after = System.currentTimeMillis()
+
+    assertEquals("gho_new_access", token.accessToken)
+    assertEquals("ghr_new_refresh", token.refreshToken)
+    assertEquals("public_repo", token.scopes)
+    assertTrue(token.accessTokenExpiresAt!! in (before + 28_800_000L)..(after + 28_800_000L))
+    assertTrue(
+      token.refreshTokenExpiresAt!! in (before + 15_811_200_000L)..(after + 15_811_200_000L),
+    )
+    assertFalse(token.toString().contains("gho_new_access"))
+    assertFalse(token.toString().contains("ghr_new_refresh"))
+
+    val request = takeRequest()
+    assertEquals("POST", request.method)
+    assertEquals("/login/oauth/access_token", request.requestUrl!!.encodedPath)
+    assertNull(request.getHeader("Authorization"))
+    val params = request.formParams()
+    assertEquals(setOf("client_id", "grant_type", "refresh_token"), params.keys)
+    assertEquals("client-id-123", params["client_id"])
+    assertEquals("refresh_token", params["grant_type"])
+    assertEquals("ghr_old_refresh", params["refresh_token"])
+    assertFalse(params.containsKey("client_secret"))
+    assertEquals(1, server.requestCount)
+  }
+
+  @Test
+  fun refreshAccessToken_mapsInvalidGrantAndHttpErrors(): Unit = runBlocking {
+    server.enqueue(jsonResponse("""{"error":"invalid_grant","error_description":"The refresh token is invalid."}"""))
+    assertEquals(AppError.Unauthorized, authClient.refreshAccessToken("cid", "bad").expectFailure())
+    takeRequest()
+
+    server.enqueue(jsonResponse("""{"error":"bad_refresh_token"}"""))
+    assertEquals(AppError.Unauthorized, authClient.refreshAccessToken("cid", "bad").expectFailure())
+    takeRequest()
+
+    server.enqueue(jsonResponse("""{"message":"Server Error"}""", code = 500))
+    assertEquals(
+      AppError.Http(500, "Server Error"),
+      authClient.refreshAccessToken("cid", "refresh").expectFailure(),
+    )
+    takeRequest()
+
+    server.enqueue(jsonResponse("""{"token_type":"bearer"}"""))
+    assertEquals(
+      AppError.Validation("响应缺少 access_token"),
+      authClient.refreshAccessToken("cid", "refresh").expectFailure(),
+    )
+    takeRequest()
+  }
+
+  @Test
+  fun refreshAccessToken_validatesInputsWithoutRequest(): Unit = runBlocking {
+    assertTrue(authClient.refreshAccessToken("  ", "refresh").expectFailure() is AppError.Validation)
+    assertTrue(authClient.refreshAccessToken("cid", "  ").expectFailure() is AppError.Validation)
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+    assertEquals(0, server.requestCount)
+  }
+
+  @Test
   fun oauthRequests_validateBlankInputsAndInvalidBaseUrlWithoutHttpRequest(): Unit = runBlocking {
     assertTrue(authClient.startDeviceFlow("  ").expectFailure() is AppError.Validation)
     assertEquals(

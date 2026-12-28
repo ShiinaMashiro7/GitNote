@@ -11,6 +11,7 @@ import com.gitnote.app.data.local.GitNoteDatabase
 import com.gitnote.app.data.remote.ai.AiClient
 import com.gitnote.app.data.remote.github.GitHubAuthClient
 import com.gitnote.app.data.remote.github.GitHubClient
+import com.gitnote.app.data.remote.github.GitHubTokenManager
 import com.gitnote.app.data.remote.github.TokenProvider
 import com.gitnote.app.data.repository.DefaultGitNoteRepository
 import com.gitnote.app.data.translation.MlKitLocalTranslationBackend
@@ -86,10 +87,23 @@ class AppContainer(application: Application) {
 
   val secretStore: SecretStore by lazy { AndroidKeystoreSecretStore(appContext) }
 
+  /**
+   * 访问令牌提供者：会过期的令牌按需用刷新令牌续期并写回 Keystore。
+   * 刷新动作使用公共 Client ID 调用 GitHub OAuth 端点，不含 Client Secret。
+   */
+  val githubTokenManager: GitHubTokenManager by lazy {
+    GitHubTokenManager(
+      secretStore = secretStore,
+      refreshToken = { refresh ->
+        githubAuthClient.refreshAccessToken(BuildConfig.GITHUB_CLIENT_ID, refresh)
+      },
+    )
+  }
+
   val githubClient: GitHubClient by lazy {
     GitHubClient(
       httpClient = okHttpClient,
-      tokenProvider = TokenProvider { secretStore.get(SecretStore.GITHUB_TOKEN) },
+      tokenProvider = TokenProvider { githubTokenManager.token() },
     )
   }
 

@@ -18,6 +18,20 @@ abstract class AiCacheDao {
   @Query("SELECT output_text FROM ai_result_cache WHERE cache_key = :cacheKey LIMIT 1")
   abstract suspend fun findOutput(cacheKey: String): String?
 
+  /**
+   * 当前目标语言下、某仓库某任务最新生成的一份结果；用于 AI 速览页本地优先展示。
+   * 不依赖 README 是否已在本地（实际行仍受 README 外键约束），也不发起网络请求。
+   */
+  @Query(
+    "SELECT * FROM ai_result_cache WHERE repo_id = :repoId AND task_kind = :taskKind" +
+      " AND target_lang = :targetLang ORDER BY created_at DESC, last_used_at DESC LIMIT 1",
+  )
+  abstract suspend fun findLatestForRepoTaskAndLanguage(
+    repoId: Long,
+    taskKind: String,
+    targetLang: String,
+  ): AiResultCacheEntity?
+
   @Query("UPDATE ai_result_cache SET last_used_at = :now WHERE cache_key = :cacheKey")
   abstract suspend fun touch(cacheKey: String, now: Long): Int
 

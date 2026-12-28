@@ -122,7 +122,7 @@
     <string name="github_auth_connecting_message">正在向 GitHub 请求设备码，请稍候。</string>
     <string name="github_auth_connecting_button">正在生成设备码…</string>
     <string name="github_auth_waiting_title">等待 GitHub 授权</string>
-    <string name="github_auth_waiting_message">请在 GitHub 输入下方用户码并确认授权，完成后会自动继续。</string>
+    <string name="github_auth_waiting_message">已尝试打开浏览器；请在 GitHub 输入下方用户码并确认授权，完成后会自动继续。若浏览器没有打开，可点击下方按钮或复制用户码手动前往。</string>
     <string name="github_auth_user_code_label">用户码</string>
     <string name="github_auth_expires_in">%1$s 后过期</string>
     <string name="github_auth_polling">正在等待你完成授权…</string>

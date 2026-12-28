@@ -36,7 +36,7 @@ import com.gitnote.app.core.common.DebugLog
 import com.gitnote.app.core.designsystem.components.BottomNavBar
 import com.gitnote.app.core.designsystem.components.MainTab
 import com.gitnote.app.core.designsystem.theme.GitNoteTheme
-import com.gitnote.app.feature.ai.AiQuickSheet
+import com.gitnote.app.feature.ai.AiOverviewRoute
 import com.gitnote.app.feature.ai.AiSettingsRoute
 import com.gitnote.app.feature.author.AuthorRoute
 import com.gitnote.app.feature.detail.DetailRoute
@@ -59,7 +59,8 @@ import kotlinx.coroutines.launch
  * - 引导状态来自 [com.gitnote.app.domain.repository.GitNoteRepository.observeSettings]，
  *   因此“清除个人数据”把 onboarding_completed 复位后会自动回到欢迎页。
  * - 四个主 tab 保留各自返回栈/滚动状态（saveState + restoreState），底栏只在主目的地显示。
- * - 全局 AI 速览由根状态 `aiRepoId` 控制，跨页面共用同一个 [AiQuickSheet]。
+ * - AI 速览是独立路由 `AiOverview`；发现、热门、搜索、作者、收藏与详情入口统一导航到该页，
+ *   页面返回后回到来源位置，不再使用全局底部抽屉。
  */
 @Composable
 fun GitNoteApp(container: AppContainer? = null) {
@@ -131,7 +132,6 @@ private fun MainShell(
       destination?.hasRoute<Profile>() == true -> MainTab.PROFILE
       else -> null
     }
-  var aiRepoId by rememberSaveable { mutableStateOf<Long?>(null) }
   // 底部“收藏”角标 = 收藏 ∪ Star 中有更新的仓库数；打开详情已读后 -1，新更新检查到后 +1。
   val libraryUpdateCount by
     repository.observeLibraryUpdateCount().collectAsStateWithLifecycle(initialValue = 0)
@@ -143,12 +143,13 @@ private fun MainShell(
   val openAuthor: (String) -> Unit = { login ->
     navController.navigate(Author(login = login)) { launchSingleTop = true }
   }
-  val openAi: (Long) -> Unit = { repoId -> aiRepoId = repoId }
+  val openAi: (Long) -> Unit = { repoId ->
+    navController.navigate(AiOverview(repoId = repoId)) { launchSingleTop = true }
+  }
   val openAuth: () -> Unit = {
     navController.navigate(GitHubAuth) { launchSingleTop = true }
   }
   val openAiSettings: () -> Unit = {
-    aiRepoId = null
     navController.navigate(AiSettings) { launchSingleTop = true }
   }
   val openNetworkSettings: () -> Unit = {
@@ -272,6 +273,15 @@ private fun MainShell(
           onRequireLogin = openAuth,
         )
       }
+      composable<AiOverview> { entry ->
+        val route = entry.toRoute<AiOverview>()
+        AiOverviewRoute(
+          repository = repository,
+          repoId = route.repoId,
+          onBack = { navController.popBackStack() },
+          onOpenAiSettings = openAiSettings,
+        )
+      }
       composable<History> {
         HistoryRoute(
           repository = repository,
@@ -312,16 +322,6 @@ private fun MainShell(
         )
       }
     }
-  }
-
-  val sheetRepoId = aiRepoId
-  if (sheetRepoId != null) {
-    AiQuickSheet(
-      repository = repository,
-      repoId = sheetRepoId,
-      onDismiss = { aiRepoId = null },
-      onOpenAiSettings = openAiSettings,
-    )
   }
 }
 
