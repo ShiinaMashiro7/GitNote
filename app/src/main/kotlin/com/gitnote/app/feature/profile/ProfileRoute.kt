@@ -51,6 +51,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
+import com.gitnote.app.core.common.formatTokenCount
+import com.gitnote.app.core.common.formatUsdFromMicros
 import com.gitnote.app.core.designsystem.components.CoverArt
 import com.gitnote.app.core.designsystem.components.DividerLine
 import com.gitnote.app.core.designsystem.components.IconTextButton
@@ -69,6 +71,7 @@ import com.gitnote.app.core.designsystem.theme.GitNoteRed
 import com.gitnote.app.core.designsystem.theme.GitNoteSoft
 import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 import com.gitnote.app.core.model.Account
+import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.domain.repository.DemoDataActions
 import com.gitnote.app.domain.repository.GitNoteRepository
 import java.util.Locale
@@ -157,6 +160,11 @@ internal fun ProfileScreen(
       )
       SectionGap()
 
+      ProfileSection(title = stringResource(R.string.profile_section_ai_usage)) {
+        AiUsageSummary(settings = state.settings)
+      }
+
+      SectionGap()
       ProfileSection(title = stringResource(R.string.profile_section_browse)) {
         ProfileRow(
           icon = GitNoteIcons.History,
@@ -544,6 +552,64 @@ private fun AccountHeader(account: Account?, onConnectGitHub: () -> Unit) {
           if (account != null) R.string.profile_manage_github else R.string.profile_connect_github,
         ),
       onClick = onConnectGitHub,
+    )
+  }
+}
+
+/**
+ * “AI 累计用量”摘要：只读展示仓库层已累计的 Token 与费用，不发起 AI 调用、不新增可点击入口。
+ * 费用仅在服务商至少返回过一次费用（aiCostReported）时显示；否则明确提示未返回，不估算。
+ */
+@Composable
+private fun AiUsageSummary(settings: AppSettings) {
+  Column(modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp)) {
+    AiUsageSummaryRow(
+      label = stringResource(R.string.profile_row_ai_usage_tokens),
+      value = formatTokenCount(settings.aiTotalTokens),
+    )
+    DividerLine(modifier = Modifier.fillMaxWidth(), color = GitNoteLine)
+    AiUsageSummaryRow(
+      label = stringResource(R.string.profile_row_ai_usage_cost),
+      value =
+        if (settings.aiCostReported) {
+          formatUsdFromMicros(settings.aiTotalCostMicros)
+        } else {
+          stringResource(R.string.profile_hint_ai_usage_cost_unavailable)
+        },
+      muted = !settings.aiCostReported,
+    )
+    Text(
+      text = stringResource(R.string.profile_ai_usage_note),
+      color = GitNoteMuted,
+      fontSize = 12.sp,
+      lineHeight = 18.sp,
+      modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+    )
+  }
+}
+
+@Composable
+private fun AiUsageSummaryRow(label: String, value: String, muted: Boolean = false) {
+  Row(
+    modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp).padding(vertical = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = label,
+      color = GitNoteInk,
+      fontSize = 15.sp,
+      lineHeight = 21.sp,
+      fontWeight = FontWeight.Medium,
+      modifier = Modifier.weight(1f),
+    )
+    Spacer(Modifier.width(12.dp))
+    Text(
+      text = value,
+      color = if (muted) GitNoteMuted else GitNoteInk,
+      fontSize = 14.sp,
+      lineHeight = 20.sp,
+      fontWeight = if (muted) FontWeight.Normal else FontWeight.SemiBold,
+      textAlign = TextAlign.End,
     )
   }
 }

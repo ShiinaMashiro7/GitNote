@@ -35,6 +35,13 @@ interface SettingsStore {
 
   suspend fun clearRecentSearches()
 
+  /**
+   * 累加 AI 用量（仅对服务商实际返回用量的非缓存调用调用）：
+   * [tokens] 为本次输入+输出 token（未知传 0）；[costMicros] 为服务商返回的费用（微美元），
+   * 未返回费用时传 null（不会把“未知”记成 0）。累计值在“我的”页展示，清除个人数据时复位。
+   */
+  suspend fun recordAiUsage(tokens: Long, costMicros: Long?)
+
   /** 重置全部设置回默认值（清除个人数据/重置 App 时调用，含 onboardingCompleted=false）。 */
   suspend fun clearAll()
 

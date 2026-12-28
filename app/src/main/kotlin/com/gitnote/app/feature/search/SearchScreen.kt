@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
+import com.gitnote.app.core.common.githubAvatarUrl
 import com.gitnote.app.core.designsystem.components.CoverArt
 import com.gitnote.app.core.designsystem.components.DividerLine
 import com.gitnote.app.core.designsystem.components.EmptyState
@@ -73,6 +74,7 @@ import com.gitnote.app.core.designsystem.components.OfflineBanner
 import com.gitnote.app.core.designsystem.components.Pill
 import com.gitnote.app.core.designsystem.components.PillTab
 import com.gitnote.app.core.designsystem.components.PillTabStyle
+import com.gitnote.app.core.designsystem.components.PrefetchImagesEffect
 import com.gitnote.app.core.designsystem.components.RepoCardView
 import com.gitnote.app.core.designsystem.components.StaleBanner
 import com.gitnote.app.core.designsystem.icons.GitNoteIcons
@@ -138,6 +140,19 @@ internal fun SearchScreen(
     runCatching { focusRequester.requestFocus() }
     keyboardController?.show()
   }
+
+  // 仓库模式预取已加载卡片的封面与作者头像；作者模式预取作者结果头像。helper 内部按 URL 去重。
+  val prefetchUrls =
+    remember(state.mode, state.repoCards, state.authors) {
+      if (state.mode == SearchMode.AUTHORS) {
+        state.authors.mapNotNull { it.avatarUrl }
+      } else {
+        state.repoCards.flatMap { card ->
+          listOfNotNull(card.repo.coverUrl, githubAvatarUrl(card.repo.ownerLogin))
+        }
+      }
+    }
+  PrefetchImagesEffect(prefetchUrls)
 
   Box(modifier = modifier.fillMaxSize().background(GitNoteSurface)) {
     Column(modifier = Modifier.fillMaxSize().imePadding()) {

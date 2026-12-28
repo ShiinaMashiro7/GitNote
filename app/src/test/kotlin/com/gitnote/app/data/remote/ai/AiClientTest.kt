@@ -75,6 +75,7 @@ class AiClientTest {
     content: String = "这是摘要 ✅\n- 要点",
     promptTokens: Int? = 120,
     completionTokens: Int? = 45,
+    costUsd: Double? = null,
   ): String = buildJsonObject {
     put("id", "chatcmpl-1")
     put("object", "chat.completion")
@@ -93,6 +94,7 @@ class AiClientTest {
         if (promptTokens != null) put("prompt_tokens", promptTokens)
         if (completionTokens != null) put("completion_tokens", completionTokens)
         put("total_tokens", (promptTokens ?: 0) + (completionTokens ?: 0))
+        if (costUsd != null) put("cost", costUsd)
       }
     }
   }.toString()
@@ -113,6 +115,7 @@ class AiClientTest {
     assertEquals(content, response.content)
     assertEquals(120, response.tokensIn)
     assertEquals(45, response.tokensOut)
+    assertNull(response.costUsd)
 
     val request = takeRequest()
     assertEquals("POST", request.method)
@@ -164,6 +167,30 @@ class AiClientTest {
     assertEquals("ok", response.content)
     assertNull(response.tokensIn)
     assertNull(response.tokensOut)
+    assertNull(response.costUsd)
+    takeRequest()
+  }
+
+  @Test
+  fun chat_parsesProviderReportedCostFromUsage(): Unit = runBlocking {
+    server.enqueue(
+      aiJsonResponse(chatJson(promptTokens = 1000, completionTokens = 250, costUsd = 0.0012345)),
+    )
+
+    val response = aiClient.chat(connection(), "s", "u").success()
+
+    assertEquals(1000, response.tokensIn)
+    assertEquals(250, response.tokensOut)
+    assertEquals(0.0012345, response.costUsd!!, 1e-12)
+    takeRequest()
+  }
+
+  @Test
+  fun chat_ignoresNegativeOrNonFiniteCost(): Unit = runBlocking {
+    server.enqueue(
+      aiJsonResponse(chatJson(promptTokens = 10, completionTokens = 5, costUsd = -0.5)),
+    )
+    assertNull(aiClient.chat(connection(), "s", "u").success().costUsd)
     takeRequest()
   }
 

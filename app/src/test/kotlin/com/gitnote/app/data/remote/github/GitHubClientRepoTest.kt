@@ -55,6 +55,32 @@ class GitHubClientRepoTest {
     server.takeRequest(2, TimeUnit.SECONDS)
       ?: throw AssertionError("Expected a request but MockWebServer did not receive one")
 
+  /** 构造 `GET /contents` 的根目录列表；`files` 的 type 为 file，`directories` 的 type 为 dir。 */
+  private fun contentsJson(
+    files: List<String> = emptyList(),
+    directories: List<String> = emptyList(),
+  ): String {
+    val entries = mutableListOf<String>()
+    files.forEach { name ->
+      entries += """{"name":"$name","path":"$name","type":"file","sha":"ignored","size":1}"""
+    }
+    directories.forEach { name ->
+      entries += """{"name":"$name","path":"$name","type":"dir"}"""
+    }
+    return entries.joinToString(prefix = "[", postfix = "]", separator = ",")
+  }
+
+  /** 构造 `GET /contents/{path}` 的单文件内容响应（base64，带 GitHub 风格换行）。 */
+  private fun readmeContentJson(
+    markdown: String,
+    path: String = "README.md",
+    name: String = path.substringAfterLast('/'),
+    sha: String = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+  ): String {
+    val encoded = base64WithLineBreaks(markdown, 16).replace("\n", "\\n")
+    return """{"type":"file","encoding":"base64","name":"$name","path":"$path","content":"$encoded","sha":"$sha"}"""
+  }
+
   // ---------------------------------------------------------------------------
   // User
   // ---------------------------------------------------------------------------
@@ -281,68 +307,300 @@ class GitHubClientRepoTest {
     val markdown = "# 标题\n\n你好，GitNote！🚀\n\n- 第一项\n- 第二项\n\n```kotlin\nval x = 1\n```\n"
     val encoded = base64WithLineBreaks(markdown, 16)
     assertTrue(encoded.contains("\n"))
-    val body = """
-      {
-        "type": "file",
-        "encoding": "base64",
-        "size": ${markdown.toByteArray(Charsets.UTF_8).size},
-        "name": "README.md",
-        "path": "docs/README.zh.md",
-        "content": "${encoded.replace("\n", "\\n")}",
-        "sha": "$sha",
-        "url": "https://api.github.com/repos/octocat/hello-world/contents/README.md?ref=main",
-        "html_url": "https://github.com/octocat/hello-world/blob/main/README.md"
-      }
-    """.trimIndent()
-    server.enqueue(jsonResponse(body))
+    server.enqueue(jsonResponse(contentsJson(files = listOf("README.md"))))
+    server.enqueue(
+      jsonResponse(
+        """
+          {
+            "type": "file",
+            "encoding": "base64",
+            "size": ${markdown.toByteArray(Charsets.UTF_8).size},
+            "name": "README.md",
+            "path": "README.md",
+            "content": "${encoded.replace("\n", "\\n")}",
+            "sha": "$sha",
+            "url": "https://api.github.com/repos/octocat/hello-world/contents/README.md?ref=main",
+            "html_url": "https://github.com/octocat/hello-world/blob/main/README.md"
+          }
+        """.trimIndent(),
+      ),
+    )
 
     val readme = client.getReadme("octocat", "hello-world", "main").expectSuccess()
 
     assertNotNull(readme)
     assertEquals(sha, readme!!.contentSha)
-    assertEquals("docs/README.zh.md", readme.path)
+    assertEquals("README.md", readme.path)
     assertEquals(markdown, readme.markdown)
     assertEquals("main", readme.branch)
 
-    val request = takeRequest()
-    assertEquals("GET", request.method)
-    assertEquals("/repos/octocat/hello-world/readme", request.requestUrl!!.encodedPath)
-    assertEquals("main", request.requestUrl!!.queryParameter("ref"))
-    assertEquals(GitHubClient.ACCEPT_HEADER, request.getHeader("Accept"))
-    assertEquals("Bearer $TEST_TOKEN", request.getHeader("Authorization"))
+    val contentsRequest = takeRequest()
+    assertEquals("GET", contentsRequest.method)
+    assertEquals("/repos/octocat/hello-world/contents", contentsRequest.requestUrl!!.encodedPath)
+    assertEquals("main", contentsRequest.requestUrl!!.queryParameter("ref"))
+    assertEquals(GitHubClient.ACCEPT_HEADER, contentsRequest.getHeader("Accept"))
+    assertEquals("Bearer $TEST_TOKEN", contentsRequest.getHeader("Authorization"))
+
+    val fileRequest = takeRequest()
+    assertEquals("GET", fileRequest.method)
+    assertEquals("/repos/octocat/hello-world/contents/README.md", fileRequest.requestUrl!!.encodedPath)
+    assertEquals("main", fileRequest.requestUrl!!.queryParameter("ref"))
+    assertEquals(GitHubClient.ACCEPT_HEADER, fileRequest.getHeader("Accept"))
+    assertEquals("Bearer $TEST_TOKEN", fileRequest.getHeader("Authorization"))
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+  }
+
+  @Test
+  fun getReadme_prefersSimplifiedChineseRootReadmeOverDefaultAndTraditional(): Unit = runBlocking {
+    server.enqueue(
+      jsonResponse(
+        contentsJson(
+          files = listOf("README.md", "README.zh-TW.md", "README.zh-CN.md", "README.en.md"),
+          directories = listOf("docs"),
+        ),
+      ),
+    )
+    server.enqueue(jsonResponse(readmeContentJson("# 简体中文", path = "README.zh-CN.md")))
+
+    val readme = client.getReadme("octocat", "hello-world", "main").expectSuccess()
+
+    assertNotNull(readme)
+    assertEquals("README.zh-CN.md", readme!!.path)
+    assertEquals("# 简体中文", readme.markdown)
+    assertEquals("/repos/octocat/hello-world/contents", takeRequest().requestUrl!!.encodedPath)
+    val fileRequest = takeRequest()
+    assertEquals(
+      "/repos/octocat/hello-world/contents/README.zh-CN.md",
+      fileRequest.requestUrl!!.encodedPath,
+    )
+    assertEquals("main", fileRequest.requestUrl!!.queryParameter("ref"))
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+  }
+
+  @Test
+  fun getReadme_usesDefaultRootReadmeWhenNoChineseVariantExists(): Unit = runBlocking {
+    server.enqueue(
+      jsonResponse(
+        contentsJson(
+          files = listOf("README.en.md", "README.rst", "README.md", "README.ja.md"),
+          directories = listOf(".github", "docs"),
+        ),
+      ),
+    )
+    server.enqueue(jsonResponse(readmeContentJson("# English", path = "README.md")))
+
+    val readme = client.getReadme("octocat", "hello-world", "main").expectSuccess()
+
+    assertNotNull(readme)
+    assertEquals("README.md", readme!!.path)
+    assertEquals("# English", readme.markdown)
+    takeRequest()
+    assertEquals(
+      "/repos/octocat/hello-world/contents/README.md",
+      takeRequest().requestUrl!!.encodedPath,
+    )
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+  }
+
+  @Test
+  fun getReadme_fallsBackToLegacyReadmeWhenRootHasNoReadmeFile(): Unit = runBlocking {
+    server.enqueue(jsonResponse(contentsJson(directories = listOf(".github", "docs"))))
+    server.enqueue(
+      jsonResponse(readmeContentJson("# Docs README", path = ".github/README.md", name = "README.md")),
+    )
+
+    val readme = client.getReadme("octocat", "hello-world", "main").expectSuccess()
+
+    assertNotNull(readme)
+    assertEquals(".github/README.md", readme!!.path)
+    assertEquals("# Docs README", readme.markdown)
+    assertEquals("/repos/octocat/hello-world/contents", takeRequest().requestUrl!!.encodedPath)
+    val fallback = takeRequest()
+    assertEquals("/repos/octocat/hello-world/readme", fallback.requestUrl!!.encodedPath)
+    assertEquals("main", fallback.requestUrl!!.queryParameter("ref"))
+    assertEquals("Bearer $TEST_TOKEN", fallback.getHeader("Authorization"))
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+  }
+
+  @Test
+  fun getReadme_rootContents404FallsBackToLegacyReadme(): Unit = runBlocking {
+    server.enqueue(jsonResponse("""{"message":"Not Found"}""", code = 404))
+    server.enqueue(jsonResponse(readmeContentJson("# Fallback", path = "README.md")))
+
+    val readme = client.getReadme("octocat", "hello-world", "main").expectSuccess()
+
+    assertNotNull(readme)
+    assertEquals("# Fallback", readme!!.markdown)
+    assertEquals("/repos/octocat/hello-world/contents", takeRequest().requestUrl!!.encodedPath)
+    assertEquals("/repos/octocat/hello-world/readme", takeRequest().requestUrl!!.encodedPath)
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+  }
+
+  @Test
+  fun getReadme_selectedFile404FallsBackToLegacyReadme(): Unit = runBlocking {
+    server.enqueue(jsonResponse(contentsJson(files = listOf("README.zh-CN.md"))))
+    server.enqueue(jsonResponse("""{"message":"Not Found"}""", code = 404))
+    server.enqueue(jsonResponse(readmeContentJson("# 回退", path = "README.md")))
+
+    val readme = client.getReadme("octocat", "hello-world", "main").expectSuccess()
+
+    assertNotNull(readme)
+    assertEquals("# 回退", readme!!.markdown)
+    assertEquals("/repos/octocat/hello-world/contents", takeRequest().requestUrl!!.encodedPath)
+    assertEquals(
+      "/repos/octocat/hello-world/contents/README.zh-CN.md",
+      takeRequest().requestUrl!!.encodedPath,
+    )
+    assertEquals("/repos/octocat/hello-world/readme", takeRequest().requestUrl!!.encodedPath)
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
   }
 
   @Test
   fun getReadme_404ReturnsSuccessNullAndIsNotFailure(): Unit = runBlocking {
+    server.enqueue(jsonResponse("""{"message":"Not Found"}""", code = 404))
     server.enqueue(jsonResponse("""{"message":"Not Found"}""", code = 404))
 
     val result = client.getReadme("octocat", "no-readme", "main")
 
     assertTrue(result is com.gitnote.app.core.common.AppResult.Success)
     assertNull(result.expectSuccess())
+    assertEquals("/repos/octocat/no-readme/contents", takeRequest().requestUrl!!.encodedPath)
     assertEquals("/repos/octocat/no-readme/readme", takeRequest().requestUrl!!.encodedPath)
   }
 
   @Test
   fun getReadme_rejectsNonBase64EncodingInvalidBase64AndInvalidJson(): Unit = runBlocking {
     val sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+    server.enqueue(jsonResponse(contentsJson(files = listOf("README.md"))))
     server.enqueue(
       jsonResponse("""{"encoding":"none","content":"","sha":"$sha","path":"README.md"}"""),
     )
     val encodingError = client.getReadme("octocat", "hello-world", "main").expectFailure()
     assertTrue(encodingError is AppError.Validation)
     takeRequest()
+    takeRequest()
 
+    server.enqueue(jsonResponse(contentsJson(files = listOf("README.md"))))
     server.enqueue(
       jsonResponse("""{"encoding":"base64","content":"%%%%not-base64%%%%","sha":"$sha","path":"README.md"}"""),
     )
     val decodeError = client.getReadme("octocat", "hello-world", "main").expectFailure()
     assertTrue(decodeError is AppError.Validation)
     takeRequest()
+    takeRequest()
 
+    server.enqueue(jsonResponse(contentsJson(files = listOf("README.md"))))
     server.enqueue(jsonResponse("{\"encoding\":\"base64\",\"content\":\"!!!!\",\"sha\":\"$sha\""))
     val parseError = client.getReadme("octocat", "hello-world", "main").expectFailure()
     assertEquals(AppError.Validation("响应解析失败"), parseError)
+    takeRequest()
+    takeRequest()
+  }
+
+  @Test
+  fun getReadme_invalidRootContentsJsonFailsWithoutLegacyFallback(): Unit = runBlocking {
+    server.enqueue(jsonResponse("{\"not\":\"an array\""))
+
+    val error = client.getReadme("octocat", "hello-world", "main").expectFailure()
+
+    assertEquals(AppError.Validation("响应解析失败"), error)
+    assertEquals("/repos/octocat/hello-world/contents", takeRequest().requestUrl!!.encodedPath)
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+  }
+
+  @Test
+  fun getReadme_errorsAreNotSwallowedOrTurnedIntoNoReadme(): Unit = runBlocking {
+    // 根目录 contents 404 之外的非 2xx 直接 Failure，不回退。
+    server.enqueue(jsonResponse("""{"message":"Bad credentials"}""", code = 401))
+    assertEquals(
+      AppError.Unauthorized,
+      client.getReadme("octocat", "hello-world", "main").expectFailure(),
+    )
+    takeRequest()
+
+    server.enqueue(
+      jsonResponse(
+        """{"message":"API rate limit exceeded"}""",
+        code = 403,
+        headers = mapOf("X-RateLimit-Remaining" to "0"),
+      ),
+    )
+    val rateLimited = client.getReadme("octocat", "hello-world", "main").expectFailure()
+    assertTrue(rateLimited is AppError.RateLimited)
+    takeRequest()
+
+    server.enqueue(jsonResponse("""{"message":"Server Error"}""", code = 500))
+    assertEquals(
+      AppError.Http(500, "Server Error"),
+      client.getReadme("octocat", "hello-world", "main").expectFailure(),
+    )
+    takeRequest()
+    assertEquals(3, server.requestCount)
+
+    // 选中文件内容请求的错误也不回退、不吞掉。
+    server.enqueue(jsonResponse(contentsJson(files = listOf("README.md"))))
+    server.enqueue(jsonResponse("""{"message":"Server Error"}""", code = 500))
+    assertEquals(
+      AppError.Http(500, "Server Error"),
+      client.getReadme("octocat", "hello-world", "main").expectFailure(),
+    )
+    takeRequest()
+    takeRequest()
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+
+    // 旧 /readme 的非 404 错误仍返回 Failure。
+    server.enqueue(jsonResponse(contentsJson()))
+    server.enqueue(jsonResponse("""{"message":"Forbidden"}""", code = 403))
+    val forbidden = client.getReadme("octocat", "hello-world", "main").expectFailure()
+    assertEquals(AppError.Http(403, "Forbidden"), forbidden)
+    takeRequest()
+    takeRequest()
+    assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
+  }
+
+  @Test
+  fun getReadme_updatesCoreRateLimitRemainingFromEachResponseHeader(): Unit = runBlocking {
+    assertNull(client.coreRateLimitRemaining)
+
+    server.enqueue(
+      jsonResponse(
+        contentsJson(files = listOf("README.zh-CN.md")),
+        headers = mapOf("X-RateLimit-Remaining" to "57"),
+      ),
+    )
+    server.enqueue(
+      jsonResponse(
+        readmeContentJson("# 中文", path = "README.zh-CN.md"),
+        headers = mapOf("X-RateLimit-Remaining" to "42"),
+      ),
+    )
+    client.getReadme("octocat", "hello-world", "main").expectSuccess()
+    assertEquals(42, client.coreRateLimitRemaining)
+    takeRequest()
+    takeRequest()
+
+    // 非 2xx（404）响应头也更新；最终值为回退响应里的 3。
+    server.enqueue(
+      jsonResponse("""{"message":"Not Found"}""", code = 404, headers = mapOf("X-RateLimit-Remaining" to "9")),
+    )
+    server.enqueue(
+      jsonResponse("""{"message":"Not Found"}""", code = 404, headers = mapOf("X-RateLimit-Remaining" to "3")),
+    )
+    assertNull(client.getReadme("octocat", "no-readme", "main").expectSuccess())
+    assertEquals(3, client.coreRateLimitRemaining)
+    takeRequest()
+    takeRequest()
+
+    // 限流错误响应中的 0 也会被记录。
+    server.enqueue(
+      jsonResponse(
+        """{"message":"API rate limit exceeded"}""",
+        code = 403,
+        headers = mapOf("X-RateLimit-Remaining" to "0"),
+      ),
+    )
+    assertTrue(client.getReadme("octocat", "hello-world", "main").expectFailure() is AppError.RateLimited)
+    assertEquals(0, client.coreRateLimitRemaining)
     takeRequest()
   }
 

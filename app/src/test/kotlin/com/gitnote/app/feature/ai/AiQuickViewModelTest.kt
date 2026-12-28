@@ -4,6 +4,7 @@ import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.model.AiResult
 import com.gitnote.app.core.model.AiTask
+import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.testing.FakeGitNoteRepository
@@ -21,6 +22,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -102,6 +104,7 @@ class AiQuickViewModelTest {
 
     val state = vm.state.value
     assertEquals(AiQuickPhase.Ready(cached, fromCache = true), state.phase)
+    assertNull("纯缓存加载不弹用量提示", state.usageNotice)
     assertEquals("alpine", state.repoName)
     assertTrue(state.keyConfigured)
     assertEquals("deepseek-chat", state.model)
@@ -315,5 +318,103 @@ class AiQuickViewModelTest {
     // 已展示的缓存结果不受设置流更新影响
     assertTrue(state.phase is AiQuickPhase.Ready)
     assertNull((state.phase as AiQuickPhase.Ready).result.tokensIn)
+  }
+
+  // ---- 本次用量提示 ----
+
+  @Test
+  fun freshGenerationExposesUsageNotice_andDismissClearsItWithoutLosingResult() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    repo.generateResult =
+      AppResult.Success(
+        AiResult("## 速览", cached = false, tokensIn = 120, tokensOut = 30, costUsd = 0.000123),
+      )
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+    assertNull(vm.state.value.usageNotice)
+
+    vm.generate()
+    advanceUntilIdle()
+    val state = vm.state.value
+    assertEquals(AiUsageNotice(tokensIn = 120, tokensOut = 30, costUsd = 0.000123), state.usageNotice)
+    assertEquals(150L, state.usageNotice?.totalTokens)
+    assertEquals(1, repo.generateCalls)
+
+    vm.dismissUsageNotice()
+    advanceUntilIdle()
+    assertNull(vm.state.value.usageNotice)
+    // 关闭提示后结果仍在，Sheet 不会因此关闭或丢弃结果
+    val ready = vm.state.value.phase as AiQuickPhase.Ready
+    assertEquals("## 速览", ready.result.output)
+    assertFalse(ready.fromCache)
+  }
+
+  @Test
+  fun freshGenerationWithoutProviderUsage_stillExposesNotice() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    repo.generateResult = AppResult.Success(AiResult("无用量速览", cached = false))
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+
+    vm.generate()
+    advanceUntilIdle()
+    // 通知非 null：弹窗仍出现，由共享弹窗说明“服务商未返回本次用量信息”。
+    assertNotNull(vm.state.value.usageNotice)
+    assertEquals(AiUsageNotice(tokensIn = null, tokensOut = null, costUsd = null), vm.state.value.usageNotice)
+    assertEquals(1, repo.generateCalls)
+  }
+
+  @Test
+  fun cachedCacheHitAndCachedGenerateResult_neverExposeUsageNotice() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    val cached =
+      AiResult("# 已缓存", cached = true, tokensIn = 999, tokensOut = 111, costUsd = 0.5)
+    repo.cached = AppResult.Success(cached)
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+    assertEquals(AiQuickPhase.Ready(cached, fromCache = true), vm.state.value.phase)
+    assertNull(vm.state.value.usageNotice)
+    assertEquals(0, repo.generateCalls)
+
+    // 生成接口即使返回 cached=true，也不弹用量提示
+    repo.cached = AppResult.Success(null)
+    vm.checkCache()
+    advanceUntilIdle()
+    repo.generateResult =
+      AppResult.Success(
+        AiResult("来自缓存", cached = true, tokensIn = 50, tokensOut = 5, costUsd = 0.1),
+      )
+    vm.generate()
+    advanceUntilIdle()
+    val ready = vm.state.value.phase as AiQuickPhase.Ready
+    assertEquals("来自缓存", ready.result.output)
+    assertTrue(ready.fromCache)
+    assertNull(vm.state.value.usageNotice)
+  }
+
+  @Test
+  fun newCacheCheckAfterFreshGeneration_clearsOldUsageNotice() = runTest(dispatcher) {
+    val repo = FakeQuickRepository()
+    repo.generateResult =
+      AppResult.Success(
+        AiResult("新生成", cached = false, tokensIn = 120, tokensOut = 30, costUsd = 0.000123),
+      )
+    val vm = repo.viewModel()
+    vm.onOpened()
+    advanceUntilIdle()
+    vm.generate()
+    advanceUntilIdle()
+    assertNotNull(vm.state.value.usageNotice)
+
+    // 重新查缓存（例如关闭后重新打开）先清旧通知；命中缓存时也不再生成新提示
+    val cached = AiResult("缓存速览", cached = true)
+    repo.cached = AppResult.Success(cached)
+    vm.checkCache()
+    advanceUntilIdle()
+    assertNull(vm.state.value.usageNotice)
+    assertEquals(AiQuickPhase.Ready(cached, fromCache = true), vm.state.value.phase)
   }
 }

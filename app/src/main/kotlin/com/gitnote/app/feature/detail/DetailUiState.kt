@@ -3,6 +3,7 @@ package com.gitnote.app.feature.detail
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.ReadmeMedia
 import com.gitnote.app.core.common.TextUtils
+import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.Readme
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
@@ -46,6 +47,11 @@ data class DetailUiState(
   val readmeRefreshFailed: Boolean = false,
   val readmeError: AppError? = null,
   val translation: TranslationUiState = TranslationUiState(),
+  /**
+   * 本次真实生成译文（非缓存命中）返回的用量提示；null 表示不展示弹窗。
+   * 纯缓存命中、开始新翻译请求、README 变化丢弃旧译文时都会保持/置为 null。
+   */
+  val aiUsageNotice: AiUsageNotice? = null,
   val showTranslation: Boolean = false,
   val starSubmitting: Boolean = false,
   val savedInProgress: Boolean = false,

@@ -110,7 +110,25 @@ data class AiResult(
   val cached: Boolean,
   val tokensIn: Int? = null,
   val tokensOut: Int? = null,
+  /** 服务商在 usage.cost 中返回的费用（USD）；未返回/不提供计费信息时为 null。 */
+  val costUsd: Double? = null,
 )
+
+/** 展示本次 AI 调用花费的用量信息；字段为 null 表示服务商未返回。 */
+data class AiUsageNotice(
+  val tokensIn: Int? = null,
+  val tokensOut: Int? = null,
+  val costUsd: Double? = null,
+) {
+  /** 输入 + 输出 token；两者都缺失时为 null（不显示为 0 误导用户）。 */
+  val totalTokens: Long?
+    get() =
+      if (tokensIn == null && tokensOut == null) null
+      else (tokensIn ?: 0).toLong() + (tokensOut ?: 0).toLong()
+}
+
+fun AiResult.toUsageNotice(): AiUsageNotice =
+  AiUsageNotice(tokensIn = tokensIn, tokensOut = tokensOut, costUsd = costUsd)
 
 enum class AiTask(val dbValue: String) {
   README_SUMMARY("readme_summary"),
@@ -126,6 +144,12 @@ data class AppSettings(
   val keyConfigured: Boolean = false,
   val targetLanguage: String = "zh-CN",
   val recentSearches: List<String> = emptyList(),
+  /** 累计 AI Token（仅统计服务商实际返回 usage 的非缓存调用）；清除个人数据时复位。 */
+  val aiTotalTokens: Long = 0L,
+  /** 累计 AI 费用（微美元，1e-6 USD；仅累计服务商在 usage.cost 中返回的费用）。 */
+  val aiTotalCostMicros: Long = 0L,
+  /** 是否至少有一次响应返回过费用；用于区分“没有费用数据”和“费用为 0”。 */
+  val aiCostReported: Boolean = false,
 ) {
   val provider: String
     get() = if (baseUrl.trim().trimEnd('/').lowercase() == "https://api.deepseek.com") "deepseek" else "custom"

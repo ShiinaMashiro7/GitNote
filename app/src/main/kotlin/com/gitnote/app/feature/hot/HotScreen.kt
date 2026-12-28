@@ -54,12 +54,14 @@ import androidx.compose.ui.unit.sp
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.HotPeriod
+import com.gitnote.app.core.common.githubAvatarUrl
 import com.gitnote.app.core.designsystem.components.EmptyState
 import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
 import com.gitnote.app.core.designsystem.components.OfflineBanner
 import com.gitnote.app.core.designsystem.components.PillTab
 import com.gitnote.app.core.designsystem.components.PillTabStyle
+import com.gitnote.app.core.designsystem.components.PrefetchImagesEffect
 import com.gitnote.app.core.designsystem.components.RepoCardView
 import com.gitnote.app.core.designsystem.components.StaleBanner
 import com.gitnote.app.core.designsystem.icons.GitNoteIcons
@@ -99,6 +101,15 @@ internal fun HotScreen(
       onNoticeShown()
     }
   }
+
+  // 元数据渲染后预取已加载卡片的封面与作者头像；只随卡片列表变化重建，helper 内部按 URL 去重。
+  val prefetchUrls =
+    remember(state.cards) {
+      state.cards.flatMap { card ->
+        listOfNotNull(card.repo.coverUrl, githubAvatarUrl(card.repo.ownerLogin))
+      }
+    }
+  PrefetchImagesEffect(prefetchUrls)
 
   Box(modifier = modifier.fillMaxSize().background(GitNoteSurface)) {
     Column(modifier = Modifier.fillMaxSize()) {

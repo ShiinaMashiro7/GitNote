@@ -15,6 +15,12 @@
     <string name="profile_stat_open_history">查看最近看过</string>
     <string name="profile_stat_open_ai">查看 AI 服务与缓存统计</string>
 
+    <string name="profile_section_ai_usage">AI 累计用量</string>
+    <string name="profile_row_ai_usage_tokens">累计 Token</string>
+    <string name="profile_row_ai_usage_cost">累计费用</string>
+    <string name="profile_hint_ai_usage_cost_unavailable">服务商未返回费用信息</string>
+    <string name="profile_ai_usage_note">仅统计服务商返回用量的真实 AI 调用（缓存命中不计入）；清除个人数据会清零。</string>
+
     <string name="profile_section_browse">浏览</string>
     <string name="profile_section_preferences">偏好设置</string>
     <string name="profile_section_local_data">本地数据</string>

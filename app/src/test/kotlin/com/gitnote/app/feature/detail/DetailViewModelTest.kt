@@ -5,11 +5,13 @@ import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.model.Account
 import com.gitnote.app.core.model.AiResult
 import com.gitnote.app.core.model.AiTask
+import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.Readme
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
 import com.gitnote.app.feature.author.AuthorMainDispatcherRule
 import com.gitnote.app.testing.FakeGitNoteRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -44,6 +46,8 @@ private class FakeDetailRepository : FakeGitNoteRepository() {
   var setHiddenResult: AppResult<Unit> = AppResult.Success(Unit)
   var findCachedResult: AppResult<AiResult?> = AppResult.Success(null)
   var generateResult: AppResult<AiResult> = AppResult.Success(AiResult("译文", cached = false))
+  /** 可选生成闸门：测试“README 在生成期间变化”时让 generateAi 挂起。 */
+  var generateGate: CompletableDeferred<Unit>? = null
   var onRepoSuccess: ((Repository) -> Unit)? = null
   var onReadmeSuccess: ((Readme?) -> Unit)? = null
 
@@ -109,6 +113,7 @@ private class FakeDetailRepository : FakeGitNoteRepository() {
 
   override suspend fun generateAi(task: AiTask, repoId: Long): AppResult<AiResult> {
     generateAiCalls++
+    generateGate?.await()
     return generateResult
   }
 }
@@ -531,5 +536,181 @@ class DetailViewModelTest {
     assertEquals(1, fake.generateAiCalls)
     assertEquals(TranslationStatus.SUCCESS, viewModel.uiState.value.translation.status)
     assertEquals("新译文", viewModel.uiState.value.translation.text)
+  }
+
+  // ---- 翻译本次用量提示 ----
+
+  @Test
+  fun translation_freshGenerationShowsUsageNotice_andDismissClearsItWithoutLosingText() {
+    val (fake, viewModel) =
+      translationSetup(
+        findCached = AppResult.Success(null),
+        generate =
+          AppResult.Success(
+            AiResult("生成的译文", cached = false, tokensIn = 120, tokensOut = 30, costUsd = 0.000123),
+          ),
+      )
+
+    viewModel.setShowTranslation(true)
+    // 结果仍只展示 output 文本
+    assertEquals(TranslationStatus.SUCCESS, viewModel.uiState.value.translation.status)
+    assertEquals("生成的译文", viewModel.uiState.value.translation.text)
+    assertEquals(
+      AiUsageNotice(tokensIn = 120, tokensOut = 30, costUsd = 0.000123),
+      viewModel.uiState.value.aiUsageNotice,
+    )
+    assertEquals(150L, viewModel.uiState.value.aiUsageNotice?.totalTokens)
+    assertEquals(1, fake.findCachedAiCalls)
+    assertEquals(1, fake.generateAiCalls)
+
+    viewModel.dismissAiUsageNotice()
+    assertNull(viewModel.uiState.value.aiUsageNotice)
+    // 关闭提示不影响译文
+    assertEquals(TranslationStatus.SUCCESS, viewModel.uiState.value.translation.status)
+    assertEquals("生成的译文", viewModel.uiState.value.translation.text)
+    // 已关闭时再次关闭为 no-op
+    viewModel.dismissAiUsageNotice()
+    assertNull(viewModel.uiState.value.aiUsageNotice)
+  }
+
+  @Test
+  fun translation_freshGenerationWithoutProviderUsage_stillSetsEmptyNotice() {
+    val (_, viewModel) =
+      translationSetup(
+        findCached = AppResult.Success(null),
+        generate = AppResult.Success(AiResult("生成的译文", cached = false)),
+      )
+    viewModel.setShowTranslation(true)
+    // 通知非 null：弹窗仍出现，由共享弹窗说明服务商未返回用量/费用。
+    assertNotNull(viewModel.uiState.value.aiUsageNotice)
+    assertEquals(
+      AiUsageNotice(tokensIn = null, tokensOut = null, costUsd = null),
+      viewModel.uiState.value.aiUsageNotice,
+    )
+  }
+
+  @Test
+  fun translation_cachedHitNeverShowsUsageNotice_evenIfCacheCarriesUsageFields() {
+    val (fake, viewModel) =
+      translationSetup(
+        findCached =
+          AppResult.Success(
+            AiResult("缓存译文", cached = true, tokensIn = 999, tokensOut = 111, costUsd = 0.5),
+          ),
+        generate = AppResult.Success(AiResult("生成译文", cached = false)),
+      )
+
+    viewModel.setShowTranslation(true)
+    assertEquals(1, fake.findCachedAiCalls)
+    assertEquals(0, fake.generateAiCalls)
+    assertEquals(TranslationStatus.SUCCESS, viewModel.uiState.value.translation.status)
+    assertEquals("缓存译文", viewModel.uiState.value.translation.text)
+    assertNull(viewModel.uiState.value.aiUsageNotice)
+
+    // 原文/译文来回切换仍只展示缓存，不会因为切换而出现提示
+    viewModel.setShowTranslation(false)
+    viewModel.setShowTranslation(true)
+    assertNull(viewModel.uiState.value.aiUsageNotice)
+    assertEquals(0, fake.generateAiCalls)
+  }
+
+  @Test
+  fun translation_generateAiReturningCachedDoesNotShowUsageNotice() {
+    val (_, viewModel) =
+      translationSetup(
+        findCached = AppResult.Success(null),
+        generate =
+          AppResult.Success(
+            AiResult("来自缓存", cached = true, tokensIn = 50, tokensOut = 5, costUsd = 0.1),
+          ),
+      )
+    viewModel.setShowTranslation(true)
+    assertEquals("来自缓存", viewModel.uiState.value.translation.text)
+    assertNull(viewModel.uiState.value.aiUsageNotice)
+  }
+
+  @Test
+  fun translation_failureAndBlankOutputDoNotLeaveUsageNotice() {
+    val (failFake, failViewModel) =
+      translationSetup(
+        findCached = AppResult.Success(null),
+        generate =
+          AppResult.Success(
+            AiResult("", cached = false, tokensIn = 120, tokensOut = 30, costUsd = 0.000123),
+          ),
+      )
+    failViewModel.setShowTranslation(true)
+    assertEquals(TranslationStatus.ERROR, failViewModel.uiState.value.translation.status)
+    assertNull(failViewModel.uiState.value.aiUsageNotice)
+    assertEquals(1, failFake.generateAiCalls)
+
+    val (_, errorViewModel) =
+      translationSetup(
+        findCached = AppResult.Success(null),
+        generate = AppResult.Failure(AppError.Timeout),
+      )
+    errorViewModel.setShowTranslation(true)
+    assertEquals(TranslationStatus.ERROR, errorViewModel.uiState.value.translation.status)
+    assertNull(errorViewModel.uiState.value.aiUsageNotice)
+  }
+
+  @Test
+  fun readmeChangeAfterGeneratedTranslation_clearsUsageNoticeAlongWithOldTranslation() {
+    val (fake, viewModel) =
+      translationSetup(
+        findCached = AppResult.Success(null),
+        generate =
+          AppResult.Success(
+            AiResult("旧译文", cached = false, tokensIn = 120, tokensOut = 30, costUsd = 0.000123),
+          ),
+      )
+    viewModel.setShowTranslation(true)
+    assertNotNull(viewModel.uiState.value.aiUsageNotice)
+    assertEquals(TranslationStatus.SUCCESS, viewModel.uiState.value.translation.status)
+
+    // README SHA 变化：旧译文被丢弃，旧译文对应的用量提示也不能残留
+    fake.detailFlow.value =
+      fake.detailFlow.value!!.copy(readme = testReadme("sha-2", fetchedAt = now, markdown = "# new"))
+    val afterChange = viewModel.uiState.value
+    assertTrue(afterChange.showTranslation)
+    assertEquals(TranslationStatus.IDLE, afterChange.translation.status)
+    assertEquals("", afterChange.translation.text)
+    assertNull(afterChange.aiUsageNotice)
+    assertEquals(1, fake.generateAiCalls)
+  }
+
+  @Test
+  fun readmeChangeWhileGenerating_discardsStaleTranslationAndLeavesNoUsageNotice() {
+    val repo = testRepo()
+    val fake = FakeDetailRepository()
+    fake.detailFlow.value = RepoDetail(repo = repo, readme = testReadme("sha-1", fetchedAt = now))
+    fake.repoResults.add(AppResult.Success(repo))
+    fake.findCachedResult = AppResult.Success(null)
+    fake.generateResult =
+      AppResult.Success(
+        AiResult("旧译文", cached = false, tokensIn = 120, tokensOut = 30, costUsd = 0.000123),
+      )
+    val gate = CompletableDeferred<Unit>()
+    fake.generateGate = gate
+    val viewModel = DetailViewModel(fake, 1L, clock = { now })
+
+    viewModel.setShowTranslation(true)
+    assertEquals(1, fake.generateAiCalls)
+    assertEquals(TranslationStatus.LOADING, viewModel.uiState.value.translation.status)
+    assertNull(viewModel.uiState.value.aiUsageNotice)
+
+    // 生成期间 README 变化：旧译文状态被重置，不展示旧结果
+    fake.detailFlow.value =
+      fake.detailFlow.value!!.copy(readme = testReadme("sha-2", fetchedAt = now, markdown = "# new"))
+    assertEquals(TranslationStatus.IDLE, viewModel.uiState.value.translation.status)
+    assertNull(viewModel.uiState.value.aiUsageNotice)
+
+    // 迟到的旧 README 生成结果被丢弃：不变成成功译文，也不弹用量提示
+    gate.complete(Unit)
+    val finalState = viewModel.uiState.value
+    assertEquals(TranslationStatus.IDLE, finalState.translation.status)
+    assertEquals("", finalState.translation.text)
+    assertNull(finalState.aiUsageNotice)
+    assertEquals(1, fake.generateAiCalls)
   }
 }

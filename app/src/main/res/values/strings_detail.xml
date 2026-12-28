@@ -81,4 +81,5 @@
     <string name="detail_hide_title">隐藏这个项目？</string>
     <string name="detail_hide_message">隐藏后，该项目不再出现在发现和热门中，可在“我的”页面恢复。</string>
     <string name="detail_hide_confirm">隐藏</string>
+    <string name="detail_usage_title">翻译完成</string>
 </resources>

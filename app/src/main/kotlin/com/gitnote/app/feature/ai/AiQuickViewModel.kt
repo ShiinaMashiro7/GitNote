@@ -130,6 +130,11 @@ class AiQuickViewModel(
     _state.update { reduceAiQuick(it, AiQuickAction.CancelRequested) }
   }
 
+  /** 用户关闭“速览已生成”的用量提示框；不影响已生成的结果或状态机。 */
+  fun dismissUsageNotice() {
+    _state.update { reduceAiQuick(it, AiQuickAction.UsageNoticeDismissed) }
+  }
+
   /** 关闭 Sheet 或离开组合：取消在途请求（缓存检查或生成）。 */
   fun onClosed() {
     requestJob?.cancel()

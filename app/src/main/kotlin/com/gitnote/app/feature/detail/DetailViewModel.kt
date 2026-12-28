@@ -10,7 +10,9 @@ import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.common.getOrNull
 import com.gitnote.app.core.common.runCatchingSuspend
 import com.gitnote.app.core.model.AiTask
+import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.RepoDetail
+import com.gitnote.app.core.model.toUsageNotice
 import com.gitnote.app.domain.repository.GitNoteRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -74,7 +76,14 @@ class DetailViewModel(
         _uiState.update { state ->
           val (translation, showTranslation) =
             reconcileTranslation(state.translation, state.showTranslation, detail)
-          state.copy(detail = detail, translation = translation, showTranslation = showTranslation)
+          // README 变化/缺失导致旧译文被丢弃时，旧译文对应的用量提示也一并清掉，避免残留。
+          val translationInvalidated = translation != state.translation
+          state.copy(
+            detail = detail,
+            translation = translation,
+            showTranslation = showTranslation,
+            aiUsageNotice = if (translationInvalidated) null else state.aiUsageNotice,
+          )
         }
         // 缓存或刷新结果只要已经出现在页面上，就只记录一次“已打开”。
         if (detail != null && !openedRecorded) {
@@ -272,6 +281,11 @@ class DetailViewModel(
     requestTranslation()
   }
 
+  /** 用户关闭“翻译完成”的用量提示框；不影响译文展示。 */
+  fun dismissAiUsageNotice() {
+    _uiState.update { it.copy(aiUsageNotice = null) }
+  }
+
   private fun requestTranslation() {
     val state = _uiState.value
     val detail = state.detail ?: return
@@ -285,11 +299,18 @@ class DetailViewModel(
     }
     if (translationJob?.isActive == true) return
     _uiState.update {
-      it.copy(translation = TranslationUiState(status = TranslationStatus.LOADING, readmeSha = sha))
+      it.copy(
+        translation = TranslationUiState(status = TranslationStatus.LOADING, readmeSha = sha),
+        // 开始任何新翻译请求（含重试）都先清掉上一次的用量提示，避免提示与本次结果错配。
+        aiUsageNotice = null,
+      )
     }
     translationJob =
       viewModelScope.launch {
         val cachedResult = repository.findCachedAi(AiTask.README_TRANSLATION, repoId)
+        // 只有本次真正调用 generateAi 且返回非缓存、非空结果时才提示用量；
+        // 纯缓存命中（包括缓存内容自带 tokens/cost）不提示，因为没有产生本次消耗。
+        var generatedNotice: AiUsageNotice? = null
         val result: AppResult<String> =
           when (cachedResult) {
             is AppResult.Success -> {
@@ -298,14 +319,20 @@ class DetailViewModel(
                 AppResult.Success(cached.output)
               } else {
                 when (val generated = repository.generateAi(AiTask.README_TRANSLATION, repoId)) {
-                  is AppResult.Success -> AppResult.Success(generated.value.output)
+                  is AppResult.Success -> {
+                    if (!generated.value.cached && generated.value.output.isNotBlank()) {
+                      generatedNotice = generated.value.toUsageNotice()
+                    }
+                    AppResult.Success(generated.value.output)
+                  }
                   is AppResult.Failure -> generated
                 }
               }
             }
             is AppResult.Failure -> cachedResult
           }
-        // README 在请求期间已变化时丢弃旧结果，避免把旧译文展示到新 README 上。
+        // README 在请求期间已变化时丢弃旧结果，避免把旧译文展示到新 README 上；
+        // 此时也不更新 aiUsageNotice（请求开始时已清空，旧提示不会残留）。
         if (_uiState.value.detail?.readme?.contentSha != sha) return@launch
         _uiState.update { currentState ->
           currentState.copy(
@@ -331,6 +358,12 @@ class DetailViewModel(
                     readmeSha = sha,
                     error = result.error,
                   )
+              },
+            aiUsageNotice =
+              if (result is AppResult.Success && result.value.isNotBlank()) {
+                generatedNotice
+              } else {
+                null
               },
           )
         }

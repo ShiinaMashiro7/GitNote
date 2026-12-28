@@ -46,11 +46,15 @@ data class AiConnection(
   override fun toString(): String = "AiConnection(baseUrl=$baseUrl, model=$model, apiKey=[REDACTED])"
 }
 
-/** AI 非流式完整输出；[tokensIn]/[tokensOut] 来自 usage，供应商未返回时为 null。 */
+/**
+ * AI 非流式完整输出；[tokensIn]/[tokensOut] 来自 usage，供应商未返回时为 null。
+ * [costUsd] 来自 usage.cost（OpenRouter 等提供计费信息的服务商），以 USD 计；未返回时为 null。
+ */
 data class AiResponse(
   val content: String,
   val tokensIn: Int? = null,
   val tokensOut: Int? = null,
+  val costUsd: Double? = null,
 )
 
 /**
@@ -209,6 +213,7 @@ class AiClient(
         content = content,
         tokensIn = dto.usage?.promptTokens?.takeIf { it >= 0 },
         tokensOut = dto.usage?.completionTokens?.takeIf { it >= 0 },
+        costUsd = dto.usage?.cost?.takeIf { it.isFinite() && it >= 0.0 },
       ),
     )
   }
@@ -485,6 +490,8 @@ private data class ChatRequest(
 private data class ChatUsage(
   @SerialName("prompt_tokens") val promptTokens: Int? = null,
   @SerialName("completion_tokens") val completionTokens: Int? = null,
+  /** 部分服务商（OpenRouter 等）在 usage 中返回本次费用，单位 USD；未返回为 null。 */
+  val cost: Double? = null,
 )
 
 @Serializable

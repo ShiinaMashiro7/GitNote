@@ -2,9 +2,11 @@ package com.gitnote.app.feature.ai
 
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.model.AiResult
+import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.AppSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -122,6 +124,130 @@ class AiStateReducerTest {
     other = reduceAiQuick(other, AiQuickAction.GenerateRequested(1L))
     other = reduceAiQuick(other, AiQuickAction.GenerateSucceeded(1L, cached))
     assertEquals(AiQuickPhase.Ready(cached, fromCache = true), other.phase)
+  }
+
+  // ---- AI 速览：本次用量提示 ----
+
+  @Test
+  fun freshGenerationSetsUsageNotice_andDismissOnlyClearsNotice() {
+    val expected = AiUsageNotice(tokensIn = 120, tokensOut = 30, costUsd = 0.000123)
+    var state = AiQuickUiState(phase = AiQuickPhase.Idle, keyConfigured = true)
+    state = reduceAiQuick(state, AiQuickAction.GenerateRequested(1L))
+    state =
+      reduceAiQuick(
+        state,
+        AiQuickAction.GenerateSucceeded(
+          1L,
+          AiResult("新生成", cached = false, tokensIn = 120, tokensOut = 30, costUsd = 0.000123),
+        ),
+      )
+    assertEquals(expected, state.usageNotice)
+    assertEquals(150L, state.usageNotice?.totalTokens)
+    val ready = state.phase as AiQuickPhase.Ready
+    assertEquals("新生成", ready.result.output)
+    assertFalse(ready.fromCache)
+
+    val dismissed = reduceAiQuick(state, AiQuickAction.UsageNoticeDismissed)
+    assertNull(dismissed.usageNotice)
+    // 关闭提示不影响结果、相位与请求代号
+    assertEquals(state.phase, dismissed.phase)
+    assertEquals(state.requestId, dismissed.requestId)
+    assertEquals(state.repoName, dismissed.repoName)
+    // 已关闭时再次关闭为 no-op
+    assertEquals(dismissed, reduceAiQuick(dismissed, AiQuickAction.UsageNoticeDismissed))
+  }
+
+  @Test
+  fun cachedGenerationNeverShowsUsageNotice_evenIfCacheCarriesUsageFields() {
+    val cachedResult =
+      AiResult("缓存", cached = true, tokensIn = 999, tokensOut = 111, costUsd = 1.0)
+    var state = AiQuickUiState(phase = AiQuickPhase.Idle, keyConfigured = true)
+    state = reduceAiQuick(state, AiQuickAction.GenerateRequested(1L))
+    state = reduceAiQuick(state, AiQuickAction.GenerateSucceeded(1L, cachedResult))
+    assertEquals(AiQuickPhase.Ready(cachedResult, fromCache = true), state.phase)
+    assertNull(state.usageNotice)
+  }
+
+  @Test
+  fun freshGenerationWithoutProviderUsage_stillCreatesNoticeWithUnknownFields() {
+    var state = AiQuickUiState(phase = AiQuickPhase.Idle, keyConfigured = true)
+    state = reduceAiQuick(state, AiQuickAction.GenerateRequested(1L))
+    state = reduceAiQuick(state, AiQuickAction.GenerateSucceeded(1L, AiResult("新生成", cached = false)))
+    // 弹窗必须仍然出现（通知非 null），由 UI 说明“服务商未返回本次用量信息”。
+    assertNotNull(state.usageNotice)
+    assertEquals(AiUsageNotice(tokensIn = null, tokensOut = null, costUsd = null), state.usageNotice)
+    assertNull(state.usageNotice?.totalTokens)
+  }
+
+  @Test
+  fun freshGenerationWithPartialUsageOnlyTotalsReturnedFields() {
+    var state = AiQuickUiState(phase = AiQuickPhase.Idle, keyConfigured = true)
+    state = reduceAiQuick(state, AiQuickAction.GenerateRequested(1L))
+    state =
+      reduceAiQuick(
+        state,
+        AiQuickAction.GenerateSucceeded(1L, AiResult("新生成", cached = false, tokensOut = 42)),
+      )
+    assertEquals(AiUsageNotice(tokensIn = null, tokensOut = 42, costUsd = null), state.usageNotice)
+    assertEquals(42L, state.usageNotice?.totalTokens)
+  }
+
+  @Test
+  fun newCacheCheckAndGenerationRequestClearPreviousUsageNotice_andStaleSuccessCannotRestoreIt() {
+    val oldNotice = AiUsageNotice(tokensIn = 10, tokensOut = 20, costUsd = 0.5)
+    var state =
+      AiQuickUiState(
+        phase = AiQuickPhase.CheckingCache,
+        requestId = 7L,
+        usageNotice = oldNotice,
+      )
+    state = reduceAiQuick(state, AiQuickAction.CacheCheckStarted)
+    assertNull(state.usageNotice)
+    assertEquals(8L, state.requestId)
+
+    state = reduceAiQuick(state, AiQuickAction.CacheLoaded(8L, null))
+    assertEquals(AiQuickPhase.Idle, state.phase)
+    assertNull(state.usageNotice)
+
+    state = reduceAiQuick(state, AiQuickAction.GenerateRequested(9L))
+    assertNull(state.usageNotice)
+    // 过期代号的成功结果被完整丢弃，不会把旧提示带回来
+    val stale =
+      reduceAiQuick(
+        state,
+        AiQuickAction.GenerateSucceeded(8L, AiResult("迟到", cached = false, tokensIn = 1, tokensOut = 1)),
+      )
+    assertEquals(state, stale)
+    assertNull(stale.usageNotice)
+  }
+
+  @Test
+  fun cacheHitCacheFailureAndCancelClearPreviousUsageNotice() {
+    val oldNotice = AiUsageNotice(tokensIn = 10, tokensOut = 20, costUsd = 0.5)
+
+    val hit =
+      reduceAiQuick(
+        AiQuickUiState(phase = AiQuickPhase.CheckingCache, requestId = 3L, usageNotice = oldNotice),
+        AiQuickAction.CacheLoaded(3L, AiResult("缓存", cached = true)),
+      )
+    assertNull(hit.usageNotice)
+
+    val cacheFailed =
+      reduceAiQuick(
+        AiQuickUiState(phase = AiQuickPhase.CheckingCache, requestId = 3L, usageNotice = oldNotice),
+        AiQuickAction.CacheFailed(3L, AppError.Offline),
+      )
+    assertNull(cacheFailed.usageNotice)
+
+    val generating =
+      AiQuickUiState(phase = AiQuickPhase.Generating, requestId = 4L, usageNotice = oldNotice)
+    val cancelled = reduceAiQuick(generating, AiQuickAction.CancelRequested)
+    assertEquals(AiQuickPhase.Idle, cancelled.phase)
+    assertNull(cancelled.usageNotice)
+
+    val failed = reduceAiQuick(generating, AiQuickAction.GenerateFailed(4L, AppError.Timeout))
+    assertEquals(AiQuickPhase.Failed(AppError.Timeout, AiQuickRetry.GENERATE), failed.phase)
+    assertNull(failed.usageNotice)
   }
 
   // ---- AI 设置 reducer ----

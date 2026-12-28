@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
+import com.gitnote.app.core.common.githubAvatarUrl
 import com.gitnote.app.core.designsystem.components.CoverArt
 import com.gitnote.app.core.designsystem.components.EmptyState
 import com.gitnote.app.core.designsystem.components.ErrorState
@@ -55,6 +56,7 @@ import com.gitnote.app.core.designsystem.components.LanguageLabel
 import com.gitnote.app.core.designsystem.components.LoadingState
 import com.gitnote.app.core.designsystem.components.OfflineBanner
 import com.gitnote.app.core.designsystem.components.PillTab
+import com.gitnote.app.core.designsystem.components.PrefetchImagesEffect
 import com.gitnote.app.core.designsystem.components.ScreenTopBar
 import com.gitnote.app.core.designsystem.components.StaleBanner
 import com.gitnote.app.core.designsystem.components.Tag
@@ -96,6 +98,19 @@ fun AuthorScreen(
 ) {
   val visibleRepos = remember(state.repos, state.query, state.language, state.sort) { state.visibleRepos }
   val languages = remember(state.repos) { state.languages }
+
+  // 预取作者头像 + 可见仓库列表的封面与 owner 头像；随数据/筛选变化增量处理，helper 内部按 URL 去重。
+  val prefetchUrls =
+    remember(visibleRepos, state.author?.avatarUrl) {
+      buildList {
+        state.author?.avatarUrl?.let { add(it) }
+        visibleRepos.forEach { card ->
+          addAll(listOfNotNull(card.repo.coverUrl, githubAvatarUrl(card.repo.ownerLogin)))
+        }
+      }
+    }
+  PrefetchImagesEffect(prefetchUrls)
+
   val headerDescription = stringResource(R.string.author_title)
 
   Column(modifier = modifier.fillMaxSize().background(GitNoteSurface)) {

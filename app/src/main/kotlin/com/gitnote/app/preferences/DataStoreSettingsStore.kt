@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.gitnote.app.core.common.CacheKeys
@@ -54,6 +55,9 @@ class DataStoreSettingsStore(
     targetLanguage = this[KEY_TARGET_LANGUAGE]?.takeIf { it.isNotBlank() }
       ?: SettingsStore.DEFAULT_TARGET_LANGUAGE,
     recentSearches = decodeSearches(this[KEY_RECENT_SEARCHES]),
+    aiTotalTokens = this[KEY_AI_TOTAL_TOKENS] ?: 0L,
+    aiTotalCostMicros = this[KEY_AI_TOTAL_COST_MICROS] ?: 0L,
+    aiCostReported = this[KEY_AI_COST_REPORTED] ?: false,
   )
 
   override suspend fun setOnboardingCompleted(completed: Boolean) {
@@ -98,6 +102,16 @@ class DataStoreSettingsStore(
     dataStore.edit { prefs -> prefs.remove(KEY_RECENT_SEARCHES) }
   }
 
+  override suspend fun recordAiUsage(tokens: Long, costMicros: Long?) {
+    dataStore.edit { prefs ->
+      if (tokens > 0) prefs[KEY_AI_TOTAL_TOKENS] = (prefs[KEY_AI_TOTAL_TOKENS] ?: 0L) + tokens
+      if (costMicros != null) {
+        prefs[KEY_AI_TOTAL_COST_MICROS] = (prefs[KEY_AI_TOTAL_COST_MICROS] ?: 0L) + costMicros.coerceAtLeast(0L)
+        prefs[KEY_AI_COST_REPORTED] = true
+      }
+    }
+  }
+
   override suspend fun clearAll() {
     dataStore.edit { prefs -> prefs.clear() }
   }
@@ -123,6 +137,9 @@ class DataStoreSettingsStore(
     private val KEY_MODEL = stringPreferencesKey("ai_model")
     private val KEY_TARGET_LANGUAGE = stringPreferencesKey("ai_target_language")
     private val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches_json")
+    private val KEY_AI_TOTAL_TOKENS = longPreferencesKey("ai_total_tokens")
+    private val KEY_AI_TOTAL_COST_MICROS = longPreferencesKey("ai_total_cost_micros")
+    private val KEY_AI_COST_REPORTED = booleanPreferencesKey("ai_cost_reported")
 
     /** 使用默认 DataStore 文件（`files/datastore/gitnote_settings.preferences_pb`）的进程级单例实现。 */
     fun create(

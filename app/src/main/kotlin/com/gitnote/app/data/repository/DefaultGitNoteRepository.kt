@@ -51,6 +51,7 @@ import com.gitnote.app.security.SecretStore
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -58,9 +59,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToLong
 
 /**
  * GitNote 的默认仓库实现：Room 是 UI 的唯一读取源，GitHub / AI 成功后在事务中写库。
@@ -83,6 +86,8 @@ class DefaultGitNoteRepository(
   private val databaseBytesProvider: () -> Long = { 0L },
   private val onClearImageCache: suspend () -> Unit = {},
   private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+  /** 进程级后台作用域：用于首屏元数据展示后异步预取 README；为 null 时不预取（测试/工具可直接关闭）。 */
+  private val backgroundScope: CoroutineScope? = null,
 ) : GitNoteRepository {
 
   private val feedLocks = ConcurrentHashMap<String, Mutex>()
@@ -92,6 +97,10 @@ class DefaultGitNoteRepository(
   private val updatesMutex = Mutex()
   private val starRecoveryMutex = Mutex()
   private val accountMutex = Mutex()
+  private val readmePrefetchMutex = Mutex()
+
+  /** 最近尝试预取 README 的时间（repoId → time）；避免对无 README 的仓库在每次刷新时重复请求。 */
+  private val readmePrefetchAttemptedAt = ConcurrentHashMap<Long, Long>()
 
   private val keyConfigured = MutableStateFlow(false)
 
@@ -168,6 +177,8 @@ class DefaultGitNoteRepository(
         val now = timeProvider.now()
         val cached = searchDao.getPage(key)
         if (!force && cached != null && cached.expiresAt > now) {
+          val cachedItems = searchDao.getItems(key).map { it.repoId }
+          scheduleReadmePrefetch(cachedItems)
           return@safely AppResult.Success(cachedPageResult(cached, key))
         }
         when (val remote = github.searchRepos(normalized, sort, page, StorageDefaults.SEARCH_PER_PAGE)) {
@@ -192,6 +203,8 @@ class DefaultGitNoteRepository(
               }
               trimCachesQuietly()
             }
+            // 标题/描述已经由 Flow 驱动展示；README 在后台按需预取（不阻塞首屏）。
+            scheduleReadmePrefetch(g.repos.map { it.id })
             AppResult.Success(
               PageResult(
                 page = page,
@@ -245,6 +258,8 @@ class DefaultGitNoteRepository(
         val now = timeProvider.now()
         val cached = searchDao.getPage(key)
         if (!force && cached != null && cached.expiresAt > now) {
+          val cachedItems = searchDao.getItems(key).map { it.repoId }
+          scheduleReadmePrefetch(cachedItems)
           return@safely AppResult.Success(cachedPageResult(cached, key))
         }
         val remoteResult: AppResult<Pair<List<Repository>, PageResult>> =
@@ -319,6 +334,7 @@ class DefaultGitNoteRepository(
               }
               trimCachesQuietly()
             }
+            scheduleReadmePrefetch(repos.map { it.id })
             AppResult.Success(pageResult)
           }
         }
@@ -385,6 +401,58 @@ class DefaultGitNoteRepository(
       throw e
     } catch (e: Exception) {
       failure(e.toAppError())
+    }
+  }
+
+  /**
+   * 首屏/列表元数据落库后，在后台预取 README（每批最多 [README_PREFETCH_BATCH_LIMIT] 个，按顺序）。
+   * - 只处理尚无 README 或已过期/推送时间晚于 README 抓取时间的仓库；
+   * - 同一进程内 30 分钟不重复尝试无 README 的仓库，避免每次下拉刷新都重复请求；
+   * - 剩余 GitHub core 配额过低或遇到限流/离线/未授权时提前停止，保留配额给详情页按需加载；
+   * - 不向 UI 抛错：预取失败由详情页正常加载兜底。
+   */
+  private fun scheduleReadmePrefetch(repoIds: List<Long>) {
+    val scope = backgroundScope ?: return
+    val distinct = repoIds.distinct()
+    if (distinct.isEmpty()) return
+    scope.launch {
+      readmePrefetchMutex.withLock {
+        var attempted = 0
+        for (repoId in distinct) {
+          if (attempted >= README_PREFETCH_BATCH_LIMIT) break
+          // 过滤：已读过且新鲜、或最近刚尝试过的仓库不再发请求。
+          val repo = repoDao.getRepo(repoId) ?: continue
+          val now = timeProvider.now()
+          val lastAttempt = readmePrefetchAttemptedAt[repoId]
+          if (lastAttempt != null && now - lastAttempt < README_PREFETCH_RETRY_MS) continue
+          val existing = readmeDao.getReadme(repoId)
+          val fresh =
+            existing != null &&
+              now - existing.fetchedAt <= StorageDefaults.README_TTL_MS &&
+              (repo.pushedAt == null || repo.pushedAt <= existing.fetchedAt)
+          if (fresh) continue
+          val remaining = github.coreRateLimitRemaining
+          if (remaining != null && remaining <= README_PREFETCH_RATE_RESERVE) break
+          readmePrefetchAttemptedAt[repoId] = now
+          attempted++
+          when (val result = refreshReadme(repoId, force = false)) {
+            is AppResult.Success -> Unit
+            is AppResult.Failure -> {
+              val error = result.error
+              if (
+                error is AppError.RateLimited ||
+                  error is AppError.Offline ||
+                  error is AppError.Timeout ||
+                  error is AppError.Unauthorized
+              ) {
+                // 瞬时网络/配额问题不记入 30 分钟冷却，恢复后下次列表刷新可再次尝试。
+                readmePrefetchAttemptedAt.remove(repoId)
+                break
+              }
+            }
+          }
+        }
+      }
     }
   }
 
@@ -1073,7 +1141,7 @@ class DefaultGitNoteRepository(
                   AppError.Validation("译文未完整保留代码或链接，结果未缓存，请重试"),
                 )
                 else -> AppResult.Success(
-                  AiResponsePayload(restored, r.value.tokensIn, r.value.tokensOut),
+                  AiResponsePayload(restored, r.value.tokensIn, r.value.tokensOut, r.value.costUsd),
                 )
               }
             }
@@ -1091,7 +1159,9 @@ class DefaultGitNoteRepository(
             ) {
               is AppResult.Failure -> r
               is AppResult.Success ->
-                AppResult.Success(AiResponsePayload(r.value.content, r.value.tokensIn, r.value.tokensOut))
+                AppResult.Success(
+                  AiResponsePayload(r.value.content, r.value.tokensIn, r.value.tokensOut, r.value.costUsd),
+                )
             }
           }
           AiTask.META_TRANSLATION -> {
@@ -1107,7 +1177,9 @@ class DefaultGitNoteRepository(
             ) {
               is AppResult.Failure -> r
               is AppResult.Success ->
-                AppResult.Success(AiResponsePayload(r.value.content, r.value.tokensIn, r.value.tokensOut))
+                AppResult.Success(
+                  AiResponsePayload(r.value.content, r.value.tokensIn, r.value.tokensOut, r.value.costUsd),
+                )
             }
           }
         }
@@ -1140,11 +1212,31 @@ class DefaultGitNoteRepository(
               createdAt = now,
               lastUsedAt = now,
             )
+            val totalTokens =
+              if (payload.tokensIn != null || payload.tokensOut != null) {
+                (payload.tokensIn ?: 0).toLong() + (payload.tokensOut ?: 0).toLong()
+              } else {
+                0L
+              }
+            val costUsd = payload.costUsd?.takeIf { it.isFinite() && it >= 0.0 }
+            val costMicros = costUsd?.let { (it * 1_000_000.0).roundToLong() }
             withContext(ioDispatcher) {
               aiCacheDao.insert(entity)
               maintenanceDao.trimAiCache()
+              // 累计用量只记录真实调用且服务商返回了数据的部分；统计写入失败不影响本次生成结果。
+              if (totalTokens > 0 || costMicros != null) {
+                try {
+                  settingsStore.recordAiUsage(totalTokens, costMicros)
+                } catch (e: CancellationException) {
+                  throw e
+                } catch (_: Exception) {
+                  // 统计不是生成的必要条件，忽略本地持久化异常。
+                }
+              }
             }
-            AppResult.Success(AiResult(output, cached = false, payload.tokensIn, payload.tokensOut))
+            AppResult.Success(
+              AiResult(output, cached = false, payload.tokensIn, payload.tokensOut, costUsd),
+            )
           }
         }
       }
@@ -1373,6 +1465,7 @@ class DefaultGitNoteRepository(
     val content: String,
     val tokensIn: Int? = null,
     val tokensOut: Int? = null,
+    val costUsd: Double? = null,
   )
 
   private data class AiContext(
@@ -1384,5 +1477,14 @@ class DefaultGitNoteRepository(
   companion object {
     private const val MAX_STARRED_PAGES = 100
     private const val MAX_AI_INPUT_CHARS = 80_000
+
+    /** 每次列表加载最多后台预取多少个 README。 */
+    private const val README_PREFETCH_BATCH_LIMIT: Int = 8
+
+    /** 同一仓库无 README / 预取失败后，进程内再次尝试的最短间隔。 */
+    private const val README_PREFETCH_RETRY_MS: Long = 30L * 60L * 1000L
+
+    /** 剩余 core 配额低于该值时不再预取，留给用户主动打开的详情页。 */
+    private const val README_PREFETCH_RATE_RESERVE: Int = 5
   }
 }

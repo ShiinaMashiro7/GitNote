@@ -75,6 +75,14 @@ internal data class GitHubReadmeDto(
   val name: String? = null,
 )
 
+/** 仓库 contents 接口的条目（根目录列表与单文件内容共用；只关心挑选 README 所需的字段）。 */
+@Serializable
+internal data class GitHubContentDto(
+  val name: String? = null,
+  val path: String? = null,
+  val type: String? = null,
+)
+
 @Serializable
 internal data class GitHubCommitActorDto(
   val date: String? = null,

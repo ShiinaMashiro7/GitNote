@@ -101,6 +101,7 @@ class AppContainer(application: Application) {
         loader.memoryCache?.clear()
         loader.diskCache?.clear()
       },
+      backgroundScope = appScope,
     )
   }
 

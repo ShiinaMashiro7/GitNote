@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.ReadmeMedia
+import com.gitnote.app.core.common.githubAvatarUrl
+import com.gitnote.app.core.designsystem.components.AiUsageDialog
 import com.gitnote.app.core.designsystem.components.CoverArt
 import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
@@ -106,6 +108,7 @@ fun DetailScreen(
   onRetryReadme: () -> Unit,
   onShowTranslation: (Boolean) -> Unit,
   onRetryTranslation: () -> Unit,
+  onDismissAiUsage: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val detail = state.detail
@@ -253,6 +256,16 @@ fun DetailScreen(
       },
     )
   }
+
+  // 只在真实生成译文（非缓存）成功后由 ViewModel 设置非空；放在顶层最后，显示在其他弹窗之上。
+  val usageNotice = state.aiUsageNotice
+  if (usageNotice != null) {
+    AiUsageDialog(
+      title = stringResource(R.string.detail_usage_title),
+      notice = usageNotice,
+      onDismiss = onDismissAiUsage,
+    )
+  }
 }
 
 /** 封面 / README 图片轮播：README 提取到 https 图片则分页展示，否则回退 CoverArt(repo.coverUrl)。 */
@@ -385,7 +398,8 @@ private fun DetailInfo(
             .semantics { contentDescription = avatarDescription },
       ) {
         CoverArt(
-          url = null,
+          // 无需 API 的 GitHub 头像地址（重定向到 avatars.githubusercontent.com）；已在列表预取。
+          url = githubAvatarUrl(owner),
           title = owner,
           modifier = Modifier.fillMaxSize(),
           shape = CircleShape,

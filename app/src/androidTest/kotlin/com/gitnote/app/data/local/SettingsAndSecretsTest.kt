@@ -168,7 +168,16 @@ class SettingsAndSecretsTest {
     assertEquals("deepseek-reasoner", updated.model)
     assertEquals("ja", updated.targetLanguage)
 
-    // clearAll 重置为默认值（含 onboardingCompleted=false）
+    // AI 用量累计：token 累加，费用缺失时不计入已知费用；有费用时累加并标记已上报
+    reopened.recordAiUsage(tokens = 1_500, costMicros = 250)
+    reopened.recordAiUsage(tokens = 300, costMicros = 0)
+    reopened.recordAiUsage(tokens = 200, costMicros = null)
+    var usage = reopened.settings.first()
+    assertEquals(2_000L, usage.aiTotalTokens)
+    assertEquals(250L, usage.aiTotalCostMicros)
+    assertTrue(usage.aiCostReported)
+
+    // clearAll 重置为默认值（含 onboardingCompleted=false、AI 累计用量清零）
     reopened.clearAll()
     assertEquals(
       AppSettings(
@@ -179,9 +188,29 @@ class SettingsAndSecretsTest {
         keyConfigured = false,
         targetLanguage = SettingsStore.DEFAULT_TARGET_LANGUAGE,
         recentSearches = emptyList(),
+        aiTotalTokens = 0L,
+        aiTotalCostMicros = 0L,
+        aiCostReported = false,
       ),
       reopened.settings.first(),
     )
+  }
+
+  @Test
+  fun settings_aiUsageWithoutReportedCostKeepsCostUnknown(): Unit = runBlocking {
+    val (store, _) = newSettingsStore()
+    store.recordAiUsage(tokens = 42, costMicros = null)
+    var usage = store.settings.first()
+    assertEquals(42L, usage.aiTotalTokens)
+    assertEquals(0L, usage.aiTotalCostMicros)
+    assertFalse(usage.aiCostReported)
+
+    // 费用上报为 0 也算“已知”，与从未上报区分
+    store.recordAiUsage(tokens = 0, costMicros = 0)
+    usage = store.settings.first()
+    assertEquals(42L, usage.aiTotalTokens)
+    assertEquals(0L, usage.aiTotalCostMicros)
+    assertTrue(usage.aiCostReported)
   }
 
   @Test

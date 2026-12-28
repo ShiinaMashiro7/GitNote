@@ -2,6 +2,7 @@ package com.gitnote.app.data.remote.github
 
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.AppResult
+import com.gitnote.app.core.common.ReadmePreference
 import com.gitnote.app.core.common.TimeProvider
 import com.gitnote.app.core.model.Account
 import com.gitnote.app.core.model.Author
@@ -46,6 +47,15 @@ class GitHubClient(
   private val json: Json = defaultJson(),
 ) {
   private val apiBaseUrl: String = baseUrl.trim().trimEnd('/')
+
+  /**
+   * 最近一次 [getReadme] HTTP 响应（根目录 contents、选中文件 contents 或回退的 /readme，
+   * 包含成功与非 2xx 响应）里的 `X-RateLimit-Remaining`；响应没有该头或无法解析时为 null。
+   * 只读观察值，供上层 README 预加载在发起下一次请求前判断剩余配额；其它接口不更新它。
+   */
+  @Volatile
+  var coreRateLimitRemaining: Int? = null
+    private set
 
   // ---------------------------------------------------------------------------
   // 发现 / 搜索 / 作者
@@ -260,23 +270,100 @@ class GitHubClient(
   // ---------------------------------------------------------------------------
 
   /**
-   * README：GET /repos/{owner}/{repo}/readme?ref={branch}（Accept: application/vnd.github+json）。
-   * 把 base64 内容解码为 UTF-8 Markdown；404 → Success(null)（仓库没有 README，是合法结果）。
-   * 其它错误（401/限流/5xx/编码不支持/解码失败）→ Failure。
+   * README：优先选择仓库根目录的中文 README，再回退默认 README 与旧的 /readme 行为。
+   *
+   * 1. `GET /repos/{owner}/{repo}/contents?ref={branch}` 取根目录条目；只把 `type == "file"` 的
+   *    name 交给 [ReadmePreference.choose]（简体中文 > 繁体中文 > 默认 README）。
+   * 2. 选中文件后 `GET /repos/{owner}/{repo}/contents/{name 分段}?ref={branch}` 取内容，
+   *    解析为 [GitHubReadmeDto] 并用 [decodeReadme] 校验 sha/encoding/base64。
+   * 3. 根目录没有可识别的 README（包括只有 `.github`/`docs` 目录）、根目录 contents 404、
+   *    或选中文件内容请求 404 时，回退到 `GET /repos/{owner}/{repo}/readme?ref={branch}`
+   *    以保留 `.github/README.md`、`docs/README.md` 等旧行为。
+   *
+   * 404 回退后仍没有 README → Success(null)。其它错误（401/403 限流/5xx/网络/非法 JSON/
+   * 编码不支持/解码失败）→ Failure，不静默当成“无 README”。
+   * 每次 contents / readme HTTP 响应（成功或非 2xx）后更新 [coreRateLimitRemaining]。
    */
   suspend fun getReadme(owner: String, repo: String, branch: String): AppResult<GitHubReadme?> {
     validateRepoTarget(owner, repo)?.let { return AppResult.Failure(it) }
     val ref = branch.trim()
     if (ref.isEmpty()) return AppResult.Failure(AppError.Validation("分支不能为空"))
-    val url = urlFor(
-      listOf("repos", owner.trim(), repo.trim(), "readme"),
+    val normalizedOwner = owner.trim()
+    val normalizedRepo = repo.trim()
+    val token = resolveToken(null)
+
+    val contentsUrl = urlFor(
+      listOf("repos", normalizedOwner, normalizedRepo, "contents"),
       listOf("ref" to ref),
     ) ?: return invalidBaseUrlFailure()
-    val token = resolveToken(null)
+    val contentsResponse = when (val result = get(contentsUrl, token)) {
+      is AppResult.Success -> result.value
+      is AppResult.Failure -> return result
+    }
+    recordReadmeRateLimit(contentsResponse)
+    // 根目录列表 404（空仓库/分支不存在等）→ 回退旧的 /readme，由它决定是 Success(null) 还是错误。
+    if (contentsResponse.code == 404) {
+      return fetchReadmeFallback(normalizedOwner, normalizedRepo, ref, token)
+    }
+    if (contentsResponse.code !in 200..299) {
+      return AppResult.Failure(errorFor(contentsResponse, token))
+    }
+    val rootEntries = when (
+      val parsed = parseGitHubJson(
+        json,
+        contentsResponse.body,
+        ListSerializer(GitHubContentDto.serializer()),
+      )
+    ) {
+      is AppResult.Success -> parsed.value
+      is AppResult.Failure -> return parsed
+    }
+    val selectedName = ReadmePreference.choose(
+      rootEntries.filter { it.type == "file" }.mapNotNull { it.name },
+    ) ?: return fetchReadmeFallback(normalizedOwner, normalizedRepo, ref, token)
+
+    // 选中文件位于仓库根目录；按 "/" 分段交给 addPathSegment，逐段正确编码。
+    val fileUrl = urlFor(
+      listOf("repos", normalizedOwner, normalizedRepo, "contents") + selectedName.split('/'),
+      listOf("ref" to ref),
+    ) ?: return invalidBaseUrlFailure()
+    val fileResponse = when (val result = get(fileUrl, token)) {
+      is AppResult.Success -> result.value
+      is AppResult.Failure -> return result
+    }
+    recordReadmeRateLimit(fileResponse)
+    // 列表与内容请求之间文件被删 → 回退旧 /readme（可能找到 .github 或 docs 下的 README）。
+    if (fileResponse.code == 404) {
+      return fetchReadmeFallback(normalizedOwner, normalizedRepo, ref, token)
+    }
+    if (fileResponse.code !in 200..299) {
+      return AppResult.Failure(errorFor(fileResponse, token))
+    }
+    val dto = when (
+      val parsed = parseGitHubJson(json, fileResponse.body, GitHubReadmeDto.serializer())
+    ) {
+      is AppResult.Success -> parsed.value
+      is AppResult.Failure -> return parsed
+    }
+    return decodeReadme(dto, branch = ref)
+  }
+
+  /** 旧的 README 端点：`GET /repos/{owner}/{repo}/readme?ref={branch}`；404 → Success(null)。 */
+  private suspend fun fetchReadmeFallback(
+    owner: String,
+    repo: String,
+    ref: String,
+    token: String?,
+  ): AppResult<GitHubReadme?> {
+    val url = urlFor(
+      listOf("repos", owner, repo, "readme"),
+      listOf("ref" to ref),
+    ) ?: return invalidBaseUrlFailure()
     val response = when (val result = get(url, token)) {
       is AppResult.Success -> result.value
       is AppResult.Failure -> return result
     }
+    recordReadmeRateLimit(response)
     if (response.code == 404) return AppResult.Success(null)
     if (response.code !in 200..299) return AppResult.Failure(errorFor(response, token))
     val dto = when (
@@ -286,6 +373,14 @@ class GitHubClient(
       is AppResult.Failure -> return parsed
     }
     return decodeReadme(dto, branch = ref)
+  }
+
+  /**
+   * 记录 getReadme 链路上每个 HTTP 响应的 `X-RateLimit-Remaining`（含 404 等非 2xx）。
+   * 以最近一次响应为准：响应缺少该头或值非法时置为 null（未知），不保留过期配额。
+   */
+  private fun recordReadmeRateLimit(response: GitHubHttpResponse) {
+    coreRateLimitRemaining = response.header("X-RateLimit-Remaining")?.toIntOrNull()
   }
 
   /**

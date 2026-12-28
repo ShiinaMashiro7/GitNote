@@ -55,6 +55,7 @@ fun DetailRoute(
     onRetryReadme = viewModel::retryReadme,
     onShowTranslation = viewModel::setShowTranslation,
     onRetryTranslation = viewModel::retryTranslation,
+    onDismissAiUsage = viewModel::dismissAiUsageNotice,
     modifier = modifier,
   )
 }

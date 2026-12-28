@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 单次 AI 调用用量弹窗（翻译 / AI 速览共用） -->
+    <string name="ai_usage_confirm">知道了</string>
+    <string name="ai_usage_tokens_in">输入 Token</string>
+    <string name="ai_usage_tokens_out">输出 Token</string>
+    <string name="ai_usage_tokens_total">合计 Token</string>
+    <string name="ai_usage_tokens_unavailable">服务商未返回本次用量信息。</string>
+    <string name="ai_usage_cost_label">费用</string>
+    <string name="ai_usage_cost_unavailable">服务商未返回费用信息。</string>
+</resources>

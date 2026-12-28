@@ -2,7 +2,9 @@ package com.gitnote.app.feature.ai
 
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.model.AiResult
+import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.AppSettings
+import com.gitnote.app.core.model.toUsageNotice
 
 /**
  * AI 速览 Sheet 的纯状态与 reducer。
@@ -45,6 +47,11 @@ data class AiQuickUiState(
   val phase: AiQuickPhase = AiQuickPhase.CheckingCache,
   /** 每次发起或取消请求都会递增，用于丢弃过期协程的结果。 */
   val requestId: Long = 0L,
+  /**
+   * 本次真实生成（非缓存）返回的用量提示；null 表示不展示弹窗。
+   * 用户关闭后通过 [AiQuickAction.UsageNoticeDismissed] 置空，不影响结果状态机。
+   */
+  val usageNotice: AiUsageNotice? = null,
 )
 
 sealed interface AiQuickAction {
@@ -68,6 +75,9 @@ sealed interface AiQuickAction {
 
   /** 用户取消或离开/关闭 Sheet；只对进行中的生成生效，并使在途结果失效。 */
   data object CancelRequested : AiQuickAction
+
+  /** 用户关闭“速览已生成”的用量提示框；只清空 [AiQuickUiState.usageNotice]。 */
+  data object UsageNoticeDismissed : AiQuickAction
 }
 
 fun reduceAiQuick(state: AiQuickUiState, action: AiQuickAction): AiQuickUiState =
@@ -78,21 +88,33 @@ fun reduceAiQuick(state: AiQuickUiState, action: AiQuickAction): AiQuickUiState 
       state.copy(keyConfigured = action.keyConfigured, model = action.model)
 
     AiQuickAction.CacheCheckStarted ->
-      state.copy(phase = AiQuickPhase.CheckingCache, requestId = state.requestId + 1)
+      state.copy(
+        phase = AiQuickPhase.CheckingCache,
+        requestId = state.requestId + 1,
+        usageNotice = null,
+      )
 
     is AiQuickAction.CacheLoaded -> {
       val current = state.requestId == action.requestId && state.phase == AiQuickPhase.CheckingCache
       when {
         !current -> state
-        action.result != null -> state.copy(phase = AiQuickPhase.Ready(action.result, fromCache = true))
-        else -> state.copy(phase = AiQuickPhase.Idle)
+        action.result != null ->
+          state.copy(
+            phase = AiQuickPhase.Ready(action.result, fromCache = true),
+            usageNotice = null,
+          )
+        else -> state.copy(phase = AiQuickPhase.Idle, usageNotice = null)
       }
     }
 
     is AiQuickAction.CacheFailed -> {
       val current = state.requestId == action.requestId && state.phase == AiQuickPhase.CheckingCache
       if (!current) state
-      else state.copy(phase = AiQuickPhase.Failed(action.error, AiQuickRetry.CHECK_CACHE))
+      else
+        state.copy(
+          phase = AiQuickPhase.Failed(action.error, AiQuickRetry.CHECK_CACHE),
+          usageNotice = null,
+        )
     }
 
     is AiQuickAction.GenerateRequested -> {
@@ -102,23 +124,45 @@ fun reduceAiQuick(state: AiQuickUiState, action: AiQuickAction): AiQuickUiState 
           (phase == AiQuickPhase.Idle ||
             (phase is AiQuickPhase.Failed && phase.retry == AiQuickRetry.GENERATE))
       if (!allowed) state
-      else state.copy(phase = AiQuickPhase.Generating, requestId = action.requestId)
+      else
+        state.copy(
+          phase = AiQuickPhase.Generating,
+          requestId = action.requestId,
+          usageNotice = null,
+        )
     }
 
     is AiQuickAction.GenerateSucceeded -> {
       val current = state.requestId == action.requestId && state.phase == AiQuickPhase.Generating
       if (!current) state
-      else state.copy(phase = AiQuickPhase.Ready(action.result, fromCache = action.result.cached))
+      else
+        state.copy(
+          phase = AiQuickPhase.Ready(action.result, fromCache = action.result.cached),
+          // 只有真实生成且服务商确实产生了消耗才提示；缓存命中（cached=true）不弹、不提示花费。
+          // 即使服务商未返回任何用量字段，也保留一个空通知，让 UI 明确说明“未返回用量信息”。
+          usageNotice = if (action.result.cached) null else action.result.toUsageNotice(),
+        )
     }
 
     is AiQuickAction.GenerateFailed -> {
       val current = state.requestId == action.requestId && state.phase == AiQuickPhase.Generating
       if (!current) state
-      else state.copy(phase = AiQuickPhase.Failed(action.error, AiQuickRetry.GENERATE))
+      else
+        state.copy(
+          phase = AiQuickPhase.Failed(action.error, AiQuickRetry.GENERATE),
+          usageNotice = null,
+        )
     }
 
     AiQuickAction.CancelRequested -> {
       if (state.phase != AiQuickPhase.Generating) state
-      else state.copy(phase = AiQuickPhase.Idle, requestId = state.requestId + 1)
+      else
+        state.copy(
+          phase = AiQuickPhase.Idle,
+          requestId = state.requestId + 1,
+          usageNotice = null,
+        )
     }
+
+    AiQuickAction.UsageNoticeDismissed -> state.copy(usageNotice = null)
   }

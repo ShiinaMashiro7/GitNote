@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
+import com.gitnote.app.core.designsystem.components.AiUsageDialog
 import com.gitnote.app.core.designsystem.components.EmptyState
 import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
@@ -106,6 +107,17 @@ fun AiQuickSheet(
       onGenerate = viewModel::generate,
       onCancel = viewModel::cancel,
       onRetryCache = viewModel::checkCache,
+    )
+  }
+
+  // 用量弹窗放在 ModalBottomSheet 之后：只在真实生成（非缓存）成功时由 reducer 置为非空，
+  // 显示在 Sheet 之上；关闭只清空通知，不关闭 Sheet，也不丢弃已生成的结果。
+  val usageNotice = state.usageNotice
+  if (usageNotice != null) {
+    AiUsageDialog(
+      title = stringResource(R.string.ai_quick_usage_title),
+      notice = usageNotice,
+      onDismiss = viewModel::dismissUsageNotice,
     )
   }
 }
