@@ -2,7 +2,7 @@
 
 面向个人使用的 Android GitHub 项目发现应用：双列信息流发现开源项目、看 README、按需用 AI 生成速览、可选 AI 或本地离线翻译，留在本机收藏，并可连接自己的 GitHub 账号给项目加 Star。
 
-当前实现对应 **0.7.1**（`versionName 0.7.1`，`versionCode 8`）；界面以 V2 设计稿为准，产品规则和数据模型来自 V1 产品简报与本地数据库设计。
+当前实现对应 **0.7.2**（`versionName 0.7.2`，`versionCode 9`）；界面以 V2 设计稿为准，产品规则和数据模型来自 V1 产品简报与本地数据库设计。
 
 ## 文档
 
@@ -46,6 +46,25 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
 # 安装 debug APK 并启动
 adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s emulator-5554 shell am start -n com.gitnote.app/.MainActivity
+```
+
+### Release 签名
+
+`assembleRelease` 只有在 `local.properties`（或 Gradle 属性）中提供以下四项时才会产出可安装的已签名 APK；这些值不要提交到仓库：
+
+```properties
+gitnote.releaseStoreFile=.run/gitnote-release.jks
+gitnote.releaseStorePassword=你的密钥库口令
+gitnote.releaseKeyAlias=gitnote
+gitnote.releaseKeyPassword=你的密钥口令
+```
+
+本交付环境的密钥位于 `.run/gitnote-release.jks`（`.run/` 已被 Git 忽略），口令保存在不入库的 `local.properties`。换机器或重新克隆时必须同时备份这两个文件，否则无法覆盖安装已发布的版本。
+
+签名成功后的产物是 `app/build/outputs/apk/release/app-release.apk`；缺少上述配置时会退回未签名的 `app-release-unsigned.apk`，该包无法安装（安装器可能显示 `PackageInfo` 为空）。安装 release 时如果本机已有 debug 版（签名不同），请先卸载 debug：
+
+```bash
+adb -s emulator-5554 install app/build/outputs/apk/release/app-release.apk
 ```
 
 如果构建机必须经 HTTP 代理访问 Google Maven / Maven Central，把代理配置放在用户级 `~/.gradle/gradle.properties`（不提交到仓库）：

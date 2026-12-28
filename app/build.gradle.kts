@@ -16,6 +16,22 @@ val githubClientId =
     ?: providers.gradleProperty("gitnote.githubClientId").orNull
     ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
 
+// Release signing is optional and never committed. Put the four `gitnote.release*`
+// properties in local.properties (or Gradle properties) to produce an installable
+// signed APK; without them the release build remains unsigned for CI compatibility.
+fun signingProperty(name: String): String =
+  (localProperties.getProperty(name) ?: providers.gradleProperty(name).orNull).orEmpty().trim()
+
+val releaseStoreFile = signingProperty("gitnote.releaseStoreFile")
+val releaseStorePassword = signingProperty("gitnote.releaseStorePassword")
+val releaseKeyAlias = signingProperty("gitnote.releaseKeyAlias")
+val releaseKeyPassword = signingProperty("gitnote.releaseKeyPassword")
+val hasReleaseSigning =
+  releaseStoreFile.isNotEmpty() &&
+    releaseStorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
+
 android {
   namespace = "com.gitnote.app"
   compileSdk = 36
@@ -24,10 +40,21 @@ android {
     applicationId = "com.gitnote.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 8
-    versionName = "0.7.1"
+    versionCode = 9
+    versionName = "0.7.2"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
+  }
+
+  signingConfigs {
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = rootProject.file(releaseStoreFile)
+        storePassword = releaseStorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
+      }
+    }
   }
 
   buildTypes {
@@ -38,6 +65,9 @@ android {
       isMinifyEnabled = false
       buildConfigField("boolean", "DEMO_SEED_AVAILABLE", "false")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      if (hasReleaseSigning) {
+        signingConfig = signingConfigs.getByName("release")
+      }
     }
   }
   compileOptions {

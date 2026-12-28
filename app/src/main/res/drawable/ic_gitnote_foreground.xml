@@ -3,14 +3,24 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M39,35 L39,76 M39,60 C58,60 69,55 69,39"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="7"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path android:fillColor="#FFFFFF" android:pathData="M39,25 A10,10 0,1 1,39,45 A10,10 0,1 1,39,25 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M39,66 A10,10 0,1 1,39,86 A10,10 0,1 1,39,66 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M69,29 A10,10 0,1 1,69,49 A10,10 0,1 1,69,29 Z" />
+    <!--
+      自适应图标只显示 108dp 画布中央的 72dp。设计稿预览按整个 108dp 画布展示，
+      因此前景等比缩到 2/3，让中央图形在系统遮罩内的占比与素材预览一致。
+    -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.6667"
+        android:scaleY="0.6667">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M39,35 L39,76 M39,60 C58,60 69,55 69,39"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="7"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path android:fillColor="#FFFFFF" android:pathData="M39,25 A10,10 0,1 1,39,45 A10,10 0,1 1,39,25 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M39,66 A10,10 0,1 1,39,86 A10,10 0,1 1,39,66 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M69,29 A10,10 0,1 1,69,49 A10,10 0,1 1,69,29 Z" />
+    </group>
 </vector>
