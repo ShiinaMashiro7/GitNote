@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import coil3.SingletonImageLoader
 import com.gitnote.app.BuildConfig
+import com.gitnote.app.core.common.ReadmeMedia
 import com.gitnote.app.data.local.GitNoteDatabase
 import com.gitnote.app.data.remote.ai.AiClient
 import com.gitnote.app.data.remote.github.GitHubAuthClient
@@ -44,6 +45,20 @@ class AppContainer(application: Application) {
             .header("User-Agent", "GitNote-Android/${BuildConfig.VERSION_NAME}")
             .build()
         chain.proceed(request)
+      }
+      // 图片请求兜底：历史缓存/绝对地址中的 GitHub raw 链接改写到 jsDelivr CDN（raw 主机在部分网络不可达）。
+      // 只改写 raw.githubusercontent.com 与 github.com/{owner}/{repo}/raw|blob?raw=true，其它 URL 原样。
+      .addInterceptor { chain ->
+        val request = chain.request()
+        val original = request.url.toString()
+        val cdn = ReadmeMedia.toCdnImageUrl(original)
+        if (cdn != original) {
+          val rewritten =
+            runCatching { request.newBuilder().url(cdn).build() }.getOrNull()
+          if (rewritten != null) chain.proceed(rewritten) else chain.proceed(request)
+        } else {
+          chain.proceed(request)
+        }
       }
       .also { builder -> DemoArtSupport.install(builder, appContext) }
       .build()

@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -212,6 +213,92 @@ class AiClient(
     )
   }
 
+  /**
+   * 获取当前端点的可用模型列表：`GET {normalizeBaseUrl(baseUrl)}/models`。
+   *
+   * - 请求头只带 `Authorization: Bearer <apiKey>`、`Accept: application/json` 与 UA；不发送 prompt。
+   * - 兼容 OpenAI 风格 `{"data":[{"id":"..."}]}`、`{"models":[{"id"|"name":"..."}]}`，
+   *   以及顶层字符串/对象数组。
+   * - 返回值已 trim、去重并过滤掉不可作为模型名使用的项（空、超过 100 字符、含空白或控制字符），
+   *   最多 [MAX_MODELS_COUNT] 条；顺序保持服务商返回顺序。
+   * - 错误映射与 [chat] 一致，detail 已对 API Key 脱敏；绝不记录 Key 或响应原文。
+   */
+  suspend fun listModels(baseUrl: String, apiKey: String): AppResult<List<String>> {
+    val key = apiKey.trim()
+    if (key.isEmpty()) return AppResult.Failure(AppError.NoAiKey)
+    when (val validation = validateBaseUrlInternal(baseUrl, allowHttp = true)) {
+      is AppResult.Failure -> return validation
+      is AppResult.Success -> Unit
+    }
+    val endpointUrl = "${normalizeBaseUrl(baseUrl)}$MODELS_PATH".toHttpUrlOrNull()
+      ?: return AppResult.Failure(AppError.Validation("AI Base URL 无效"))
+    val request = Request.Builder()
+      .url(endpointUrl)
+      .header("Authorization", "Bearer $key")
+      .header("Accept", "application/json")
+      .header("User-Agent", USER_AGENT)
+      .get()
+      .build()
+    val response = when (val result = execute(request)) {
+      is AppResult.Success -> result.value
+      is AppResult.Failure -> return result
+    }
+    if (response.code !in 200..299) {
+      // 模型列表响应一般不含 prompt，但错误正文可能回显 Key；统一脱敏。
+      return AppResult.Failure(mapHttpError(response, key))
+    }
+    return parseModelsResponse(response.body)
+  }
+
+  private fun parseModelsResponse(body: String): AppResult<List<String>> {
+    if (body.isBlank()) return AppResult.Failure(AppError.Validation("响应为空"))
+    val root = try {
+      json.parseToJsonElement(body)
+    } catch (_: Exception) {
+      return AppResult.Failure(AppError.Validation("响应解析失败"))
+    }
+    val rawIds = mutableListOf<String>()
+    fun addObjectId(element: Any?) {
+      val obj = element as? JsonObject ?: return
+      val id = (obj["id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+      val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+      (id ?: name)?.let { rawIds += it }
+    }
+    fun addArrayModels(array: JsonArray) {
+      for (element in array) {
+        when (element) {
+          is JsonPrimitive -> element.contentOrNull?.takeIf { it.isNotBlank() }?.let { rawIds += it }
+          is JsonObject -> addObjectId(element)
+          else -> Unit
+        }
+      }
+    }
+    when (root) {
+      is JsonArray -> addArrayModels(root)
+      is JsonObject -> {
+        when {
+          root["data"] is JsonArray -> addArrayModels(root["data"] as JsonArray)
+          root["models"] is JsonArray -> addArrayModels(root["models"] as JsonArray)
+          else -> addObjectId(root)
+        }
+      }
+      else -> return AppResult.Failure(AppError.Validation("服务未返回模型列表"))
+    }
+    val models = rawIds
+      .asSequence()
+      .map { it.trim() }
+      .filter { id ->
+        id.isNotEmpty() &&
+          id.length <= MODEL_ID_MAX_LENGTH &&
+          id.none { it.isWhitespace() || it.isISOControl() }
+      }
+      .distinct()
+      .take(MAX_MODELS_COUNT)
+      .toList()
+    if (models.isEmpty()) return AppResult.Failure(AppError.Validation("服务未返回可用模型"))
+    return AppResult.Success(models)
+  }
+
   // ---------------------------------------------------------------------------
   // HTTP / 错误映射
   // ---------------------------------------------------------------------------
@@ -356,7 +443,10 @@ class AiClient(
     const val DEFAULT_BASE_URL: String = "https://api.deepseek.com"
     const val DEFAULT_MODEL: String = "deepseek-chat"
     const val CHAT_COMPLETIONS_PATH: String = "/chat/completions"
+    const val MODELS_PATH: String = "/models"
     const val DEFAULT_MAX_OUTPUT_CHARS: Int = 200_000
+    const val MAX_MODELS_COUNT: Int = 300
+    const val MODEL_ID_MAX_LENGTH: Int = 100
     const val USER_AGENT: String = "GitNote-Android"
 
     private const val ERROR_DETAIL_MAX_LENGTH: Int = 200

@@ -50,6 +50,14 @@
     <string name="ai_settings_model_error_required">请填写模型名称</string>
     <string name="ai_settings_model_error_too_long">模型名称不能超过 %1$d 个字符</string>
     <string name="ai_settings_model_error_invalid">模型名称不能包含空格或控制字符</string>
+    <string name="ai_settings_models_hint">填写 Base URL 和 API Key 后可获取模型列表</string>
+    <string name="ai_settings_models_fetch">获取模型</string>
+    <string name="ai_settings_models_fetching">获取中…</string>
+    <string name="ai_settings_models_need_key">请先填写 API Key</string>
+    <string name="ai_settings_models_empty">未获取到可用模型，请手动填写模型名称，或检查 Base URL 后重试。</string>
+    <string name="ai_settings_models_count">已获取 %1$d 个模型，点选下方列表即可回填</string>
+    <string name="ai_settings_models_list_title">选择模型</string>
+    <string name="ai_settings_models_collapse">收起</string>
     <string name="ai_settings_key_label">API Key</string>
     <string name="ai_settings_key_placeholder_new">输入你的 API Key</string>
     <string name="ai_settings_key_placeholder_replace">输入新 Key 可替换已保存的 Key</string>

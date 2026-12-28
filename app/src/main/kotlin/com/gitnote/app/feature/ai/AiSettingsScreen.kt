@@ -1,9 +1,11 @@
 package com.gitnote.app.feature.ai
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,12 +15,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -40,6 +45,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,6 +92,9 @@ fun AiSettingsRoute(
     onApiKeyChange = viewModel::onApiKeyChange,
     onSave = viewModel::save,
     onRemoveKey = viewModel::removeKey,
+    onFetchModels = viewModel::fetchModels,
+    onModelSelected = viewModel::selectModel,
+    onDismissModelPicker = viewModel::dismissModelPicker,
     modifier = modifier,
   )
 }
@@ -100,6 +109,9 @@ internal fun AiSettingsScreen(
   onApiKeyChange: (String) -> Unit,
   onSave: () -> Unit,
   onRemoveKey: () -> Unit,
+  onFetchModels: () -> Unit,
+  onModelSelected: (String) -> Unit,
+  onDismissModelPicker: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var keyVisible by rememberSaveable { mutableStateOf(false) }
@@ -143,7 +155,13 @@ internal fun AiSettingsScreen(
         }
         BaseUrlField(state = state, onChange = onBaseUrlChange)
         Spacer(Modifier.height(8.dp))
-        ModelField(state = state, onChange = onModelChange)
+        ModelField(
+          state = state,
+          onChange = onModelChange,
+          onFetchModels = onFetchModels,
+          onModelSelected = onModelSelected,
+          onDismissModelPicker = onDismissModelPicker,
+        )
         Spacer(Modifier.height(8.dp))
         ApiKeyField(
           state = state,
@@ -239,28 +257,184 @@ private fun BaseUrlField(state: AiSettingsUiState, onChange: (String) -> Unit) {
   )
 }
 
+/**
+ * 模型名称输入 + “获取模型”。
+ *
+ * - 保留手动输入；点选列表项只回填模型名。
+ * - 获取失败/为空/无 Key 的提示就地显示在模型字段的 supportingText（固定文案，不拼接服务端细节）。
+ * - 模型列表内嵌在页面滚动区内，自身用有最大高度的 LazyColumn 滚动，支持较多模型且保持惰性加载。
+ */
 @Composable
-private fun ModelField(state: AiSettingsUiState, onChange: (String) -> Unit) {
-  val error = state.errors.model
-  OutlinedTextField(
-    value = state.model,
-    onValueChange = onChange,
-    modifier = Modifier.fillMaxWidth(),
-    enabled = state.canSubmit,
-    label = { Text(stringResource(R.string.ai_settings_model_label)) },
-    placeholder = { Text(stringResource(R.string.ai_settings_model_placeholder)) },
-    supportingText = {
+private fun ModelField(
+  state: AiSettingsUiState,
+  onChange: (String) -> Unit,
+  onFetchModels: () -> Unit,
+  onModelSelected: (String) -> Unit,
+  onDismissModelPicker: () -> Unit,
+) {
+  val fieldError = state.errors.model
+  val listError = state.modelsError
+  val errorText =
+    fieldError?.let { aiSettingsFieldErrorText(it) } ?: listError?.let { aiModelsErrorText(it) }
+  Column(modifier = Modifier.fillMaxWidth()) {
+    OutlinedTextField(
+      value = state.model,
+      onValueChange = onChange,
+      modifier = Modifier.fillMaxWidth(),
+      enabled = state.canSubmit,
+      label = { Text(stringResource(R.string.ai_settings_model_label)) },
+      placeholder = { Text(stringResource(R.string.ai_settings_model_placeholder)) },
+      supportingText = {
+        Text(
+          text = errorText ?: stringResource(R.string.ai_settings_model_support),
+          color = if (errorText != null) GitNoteRed else GitNoteMuted,
+        )
+      },
+      isError = errorText != null,
+      singleLine = true,
+      shape = RoundedCornerShape(12.dp),
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
+    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
       Text(
-        text = error?.let { aiSettingsFieldErrorText(it) } ?: stringResource(R.string.ai_settings_model_support),
-        color = if (error != null) GitNoteRed else GitNoteMuted,
+        text =
+          if (state.availableModels.isNotEmpty()) {
+            stringResource(R.string.ai_settings_models_count, state.availableModels.size)
+          } else {
+            stringResource(R.string.ai_settings_models_hint)
+          },
+        color = GitNoteMuted,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        modifier = Modifier.weight(1f),
       )
-    },
-    isError = error != null,
-    singleLine = true,
-    shape = RoundedCornerShape(12.dp),
-    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
-  )
+      TextButton(onClick = onFetchModels, enabled = state.canSubmit) {
+        if (state.modelsLoading) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(14.dp),
+            color = GitNoteIndigo,
+            strokeWidth = 2.dp,
+          )
+        } else {
+          Icon(
+            imageVector = GitNoteIcons.Refresh,
+            contentDescription = null,
+            tint = if (state.canSubmit) GitNoteIndigo else GitNoteMuted,
+            modifier = Modifier.size(16.dp),
+          )
+        }
+        Spacer(Modifier.width(5.dp))
+        Text(
+          text =
+            stringResource(
+              if (state.modelsLoading) R.string.ai_settings_models_fetching
+              else R.string.ai_settings_models_fetch,
+            ),
+          color = if (state.canSubmit) GitNoteIndigo else GitNoteMuted,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+    }
+    if (state.modelPickerOpen && state.availableModels.isNotEmpty()) {
+      ModelPickerList(
+        models = state.availableModels,
+        selectedModel = state.model.trim(),
+        enabled = state.canSubmit,
+        onSelect = onModelSelected,
+        onDismiss = onDismissModelPicker,
+      )
+    }
+  }
 }
+
+/** 可滚动的模型选择列表；最多可能 300 项，使用 LazyColumn 惰性渲染并限制自身高度。 */
+@Composable
+private fun ModelPickerList(
+  models: List<String>,
+  selectedModel: String,
+  enabled: Boolean,
+  onSelect: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  Column(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(GitNoteSoft),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 0.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = stringResource(R.string.ai_settings_models_list_title),
+        color = GitNoteInk,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.weight(1f),
+      )
+      TextButton(onClick = onDismiss, enabled = enabled) {
+        Text(
+          text = stringResource(R.string.ai_settings_models_collapse),
+          color = GitNoteIndigo,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+    }
+    LazyColumn(
+      modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
+      contentPadding = PaddingValues(bottom = 4.dp),
+    ) {
+      items(models) { model ->
+        val selected = model == selectedModel
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .clickable(enabled = enabled, role = Role.Button) { onSelect(model) }
+              .padding(horizontal = 12.dp, vertical = 11.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = model,
+            color = GitNoteInk,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          if (selected) {
+            Spacer(Modifier.width(6.dp))
+            Icon(
+              imageVector = GitNoteIcons.Check,
+              contentDescription = null,
+              tint = GitNoteIndigo,
+              modifier = Modifier.size(16.dp),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+/** 模型列表相关错误的固定文案：无 Key / 空列表为本地提示，其余交给 [aiErrorText]（含 401）。 */
+@Composable
+private fun aiModelsErrorText(error: AiModelsError): String =
+  when (error) {
+    AiModelsError.MissingApiKey -> stringResource(R.string.ai_settings_models_need_key)
+    AiModelsError.Empty -> stringResource(R.string.ai_settings_models_empty)
+    is AiModelsError.Api -> aiErrorText(error.error)
+  }
 
 /** 新 Key 输入仅用于本次保存；已保存的 Key 不读回，只显示静态掩码与移除入口。 */
 @Composable

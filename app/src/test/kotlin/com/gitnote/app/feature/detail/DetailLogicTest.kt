@@ -1,5 +1,6 @@
 package com.gitnote.app.feature.detail
 
+import com.gitnote.app.core.common.ReadmeMedia
 import com.gitnote.app.core.model.Readme
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
@@ -91,19 +92,45 @@ class DetailLogicTest {
       ![Code block](https://example.com/e.png)
       ```
       """.trimIndent()
-    // 提取器按正则扫描全部 ![]()，包括代码块中的合法 https 图片；这里只验证去重、过滤与顺序。
+    // 代码块与行内代码中的图片语法不计入封面轮播；其余按出现顺序去重并过滤非 https/相对地址。
     assertEquals(
       listOf(
         "https://example.com/a.png",
         "https://example.com/b.png",
         "https://example.com/d.png",
-        "https://example.com/e.png",
       ),
       extractReadmeImageUrls(markdown),
     )
     assertTrue(extractReadmeImageUrls(null).isEmpty())
     assertTrue(extractReadmeImageUrls("   ").isEmpty())
     assertTrue(extractReadmeImageUrls("plain text ![bad](ftp://example.com/x.png)").isEmpty())
+  }
+
+  @Test
+  fun extractReadmeImages_includesHtmlImgAndResolvesRelativeAgainstBase() {
+    val markdown =
+      """
+      [![Badge](https://img.shields.io/badge/build-passing-green)](https://example.com)
+      <p align="center"><img src="docs/cover.png" alt="Cover"></p>
+      ![Absolute](https://example.com/other.png)
+      """.trimIndent()
+    val base = ReadmeMedia.imageBaseUrl("acme", "demo", "main")
+    assertEquals(
+      listOf(
+        "https://img.shields.io/badge/build-passing-green",
+        "https://cdn.jsdelivr.net/gh/acme/demo@main/docs/cover.png",
+        "https://example.com/other.png",
+      ),
+      extractReadmeImageUrls(markdown, base),
+    )
+    // 无 baseUrl 时相对地址被忽略，HTML <img> 的绝对地址仍会被识别。
+    assertEquals(
+      listOf(
+        "https://img.shields.io/badge/build-passing-green",
+        "https://example.com/other.png",
+      ),
+      extractReadmeImageUrls(markdown),
+    )
   }
 
   @Test

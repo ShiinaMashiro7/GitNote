@@ -23,6 +23,9 @@ import kotlinx.coroutines.launch
  *   才调 `setAiKey`。任一步返回 [AppResult.Failure]（含 [com.gitnote.app.core.common.AppError.Validation]）
  *   都会显示错误；保存中/移除中忽略重复提交。
  * - [removeKey]：调用 `removeAiKey`，成功后把 keyConfigured 置 false 并显示反馈。
+ * - [fetchModels]：本地校验 Base URL、拦截“无新 Key 且未配置 Key”，再通过 viewModelScope 调用
+ *   `fetchAiModels(baseUrl, 本次新输入的 Key 或 null)`；不记录/回显任何 Key，结果只保留模型 ID。
+ *   加载/保存/移除共用 [AiSettingsBusy]，互斥且忽略重复触发；离开页面时由 viewModelScope 自动取消。
  */
 class AiSettingsViewModel(
   private val repository: GitNoteRepository,
@@ -53,6 +56,58 @@ class AiSettingsViewModel(
 
   fun onApiKeyChange(value: String) {
     _state.update { reduceAiSettings(it, AiSettingsAction.ApiKeyChanged(value)) }
+  }
+
+  /** 从模型选择列表点选：仅回填模型名并收起列表。 */
+  fun selectModel(value: String) {
+    _state.update { reduceAiSettings(it, AiSettingsAction.ModelSelected(value)) }
+  }
+
+  fun dismissModelPicker() {
+    _state.update { reduceAiSettings(it, AiSettingsAction.ModelPickerDismissed) }
+  }
+
+  /**
+   * 获取 OpenAI 兼容 `GET {baseUrl}/models` 的模型列表。
+   *
+   * - 保存/移除/获取进行中时直接忽略，避免并发写状态。
+   * - Base URL 先走与保存共用的本地校验（https、host、无 query/fragment）。
+   * - 既没有新输入 Key 且 keyConfigured=false 时只在模型字段附近提示，不发起网络请求。
+   * - 新 Key 只取本次输入并 trim 后传给仓库；未输入时传 null，由仓库回退到已保存的 Key。
+   */
+  fun fetchModels() {
+    val snapshot = _state.value
+    if (!snapshot.loaded || snapshot.busy != AiSettingsBusy.None) return
+    val baseUrlError = validateAiBaseUrl(snapshot.baseUrl)
+    if (baseUrlError != null) {
+      _state.update {
+        reduceAiSettings(
+          it,
+          AiSettingsAction.ValidationFailed(AiSettingsValidationErrors(baseUrl = baseUrlError)),
+        )
+      }
+      return
+    }
+    _state.update { reduceAiSettings(it, AiSettingsAction.FetchModelsRequested) }
+    val pending = _state.value
+    if (!pending.modelsLoading) return
+    val requestId = pending.modelsRequestId
+    val baseUrl = snapshot.baseUrl.trim()
+    // 只取本次新输入的 Key；未输入则为 null（仓库回退读取已保存的 Key），不读取、不记录任何 Key。
+    val newKey = snapshot.apiKeyInput.trim().takeIf { it.isNotEmpty() }
+    viewModelScope.launch {
+      val result = runAiCall { repository.fetchAiModels(baseUrl, newKey) }
+      when (result) {
+        is AppResult.Success ->
+          _state.update {
+            reduceAiSettings(it, AiSettingsAction.FetchModelsSucceeded(requestId, result.value))
+          }
+        is AppResult.Failure ->
+          _state.update {
+            reduceAiSettings(it, AiSettingsAction.FetchModelsFailed(requestId, result.error))
+          }
+      }
+    }
   }
 
   fun save() {

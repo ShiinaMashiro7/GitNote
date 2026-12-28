@@ -6,6 +6,7 @@ import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.common.CacheKeys
 import com.gitnote.app.core.common.FeedQueries
+import com.gitnote.app.core.common.ReadmeMedia
 import com.gitnote.app.core.common.TextUtils
 import com.gitnote.app.core.common.TimeProvider
 import com.gitnote.app.core.model.Account
@@ -435,7 +436,13 @@ class DefaultGitNoteRepository(
             fetchedAt = now,
             lastUsedAt = now,
           )
-          val cover = extractFirstHttpsImage(truncation.text)
+          // 封面：README 中第一张非徽章图片（Markdown/HTML <img>，相对地址解析到 raw）。
+          // 没有可用图片时保持现有 cover_url 不变（与旧逻辑一致）。
+          val cover =
+            ReadmeMedia.firstCoverImage(
+              truncation.text,
+              ReadmeMedia.imageBaseUrl(repo.ownerLogin, repo.repoName, entity.branch),
+            )
           withContext(ioDispatcher) {
             db.withTransaction {
               readmeDao.saveReadme(entity)
@@ -947,6 +954,23 @@ class DefaultGitNoteRepository(
     }
   }
 
+  override suspend fun fetchAiModels(baseUrl: String, apiKey: String?): AppResult<List<String>> =
+    safely {
+      val normalized = aiClient.normalizeBaseUrl(baseUrl)
+      when (val v = aiClient.validateBaseUrl(normalized, allowHttpForTests = false)) {
+        is AppResult.Failure -> return@safely v
+        is AppResult.Success -> Unit
+      }
+      // 新输入的 Key 优先；未输入时回退到已保存的 Key（只为本次请求读取，不写日志/缓存）。
+      val key =
+        apiKey?.trim()?.takeIf { it.isNotEmpty() }
+          ?: withContext(ioDispatcher) { secretStore.get(SecretStore.AI_API_KEY) }
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+          ?: return@safely AppResult.Failure(AppError.NoAiKey)
+      aiClient.listModels(normalized, key)
+    }
+
   private suspend fun aiCacheKeyFor(
     task: AiTask,
     repoId: Long,
@@ -1265,12 +1289,6 @@ class DefaultGitNoteRepository(
     }
   }
 
-  private fun extractFirstHttpsImage(markdown: String): String? {
-    val match = IMAGE_URL_REGEX.find(markdown) ?: return null
-    val url = match.groupValues[1].trim().takeIf { it.length <= 2048 && TextUtils.isHttpsUrl(it) }
-    return url
-  }
-
   private fun metaSource(repo: RepoCacheEntity): String {
     val name = repo.repoName.ifBlank { repo.fullName }
     val desc = repo.description.orEmpty()
@@ -1364,6 +1382,5 @@ class DefaultGitNoteRepository(
   companion object {
     private const val MAX_STARRED_PAGES = 100
     private const val MAX_AI_INPUT_CHARS = 80_000
-    private val IMAGE_URL_REGEX = Regex("""!\[[^\]]*]\(\s*(https://[^\s)]+)(?:\s+"[^"]*")?\s*\)""")
   }
 }

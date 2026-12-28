@@ -102,25 +102,34 @@ private const val MAX_BLOCK_DEPTH = 32
  * 安全、原生的 Markdown 渲染器（CommonMark 0.33 + GFM tables / strikethrough）。
  *
  * 特性：
- * - 直接渲染 AST 为 Compose 组件，不使用 WebView，不解析或执行原始 HTML/脚本；
- *   原始 HTML 块与行内 HTML 只作为纯文本显示。
+ * - 直接渲染 AST 为 Compose 组件，不使用 WebView，不解析或执行原始 HTML/脚本。
+ *   README 中常见的 HTML 会先经纯 Kotlin 的 [MarkdownHtmlPreprocessor] 规范化为等价
+ *   Markdown（段落/容器、h1-h6、a、img、br、b/strong、i/em、del/s/strike、code/kbd、pre、
+ *   details/summary、ul/ol/li、blockquote、hr、table/tr/td/th、sub/sup/span 等），
+ *   script/style/svg/iframe/object/embed 等整段丢弃，HTML 注释丢弃，命名与数字实体解码；
+ *   围栏代码块与行内代码保持原样，`<https://...>` / `<email>` 自动链接不受影响。
+ *   未处理的畸形 HTML 片段仍只作为纯文本显示，绝不执行。
  * - 标题 1-6 级、段落、强调/粗体/删除线、行内代码、围栏/缩进代码块（等宽、横向滚动、
  *   浅灰底、复制按钮）、引用（左侧珊瑚竖线）、有序/无序嵌套列表、链接、图片、
  *   分隔线、GFM 表格（横向滚动）。
  * - 链接仅允许 http/https/mailto/tel；无效/相对链接按纯文本显示。校验通过后默认交给
  *   `LocalUriHandler.openUri`，若提供 [onLinkClick] 则回调优先。异常会被捕获，不会崩溃。
- * - 图片仅加载 https 地址（Coil `SubcomposeAsyncImage`），失败/非 https 显示 alt 文案；
+ * - 图片只加载解析后的 https 地址（Coil `SubcomposeAsyncImage`），失败/非 https 显示 alt 文案；
  *   徽章类图片按小尺寸展示，普通图片按全宽、最大 320dp 高展示。
- * - 解析结果通过 `remember(markdown)` 缓存，长 README 只解析一次；布局为普通 Column
- *   （非 LazyColumn），可嵌入任何滚动容器。
+ * - [baseUrl] 用于把 Markdown 图片与 HTML `<img>` 的相对地址解析为图片 CDN 的 https 地址；
+ *   为 null 时保持原行为（仅已是 `https://` 的图片可加载，相对地址回退 alt）。
+ * - 预处理与解析结果通过 `remember(markdown)` 缓存，长 README 只处理一次；布局为普通
+ *   Column（非 LazyColumn），可嵌入任何滚动容器。
  * - 解析异常时降级为纯文本 [Text]，不崩溃。
  *
  * 本组件不添加水平内边距；请在调用处传入 `modifier = Modifier.padding(horizontal = 18.dp)`。
  *
- * @param markdown 原始 Markdown 文本（来自仓库 README 等不可信来源）。
+ * @param markdown 原始 Markdown 文本（来自仓库 README 等不可信来源），可混合 HTML。
  * @param modifier 作用于最外层 Column（或降级文本）。
  * @param onLinkClick 自定义安全链接点击回调；为 null 时使用系统 UriHandler。
  * @param imageLoader 可选的外部 ImageLoader；为 null 时使用 Coil 单例，绝不在此新建。
+ * @param baseUrl 图片 CDN 根地址（通常由 ReadmeMedia.imageBaseUrl 生成，如
+ *   `https://cdn.jsdelivr.net/gh/o/r@main/`），用于解析图片相对地址；为 null 时保持原有行为。
  */
 @Composable
 fun MarkdownView(
@@ -128,8 +137,11 @@ fun MarkdownView(
   modifier: Modifier = Modifier,
   onLinkClick: ((String) -> Unit)? = null,
   imageLoader: ImageLoader? = null,
+  baseUrl: String? = null,
 ) {
-  val root = remember(markdown) { GitNoteMarkdownParser.parseOrNull(markdown) }
+  val prepared = remember(markdown) { MarkdownHtmlPreprocessor.toMarkdown(markdown) }
+  val root = remember(prepared) { GitNoteMarkdownParser.parseOrNull(prepared) }
+  val normalizedBaseUrl = baseUrl?.trim()?.takeIf { it.isNotEmpty() }
   val uriHandler = LocalUriHandler.current
   val latestOnLinkClick = rememberUpdatedState(onLinkClick)
   val openLink: (String) -> Unit =
@@ -154,7 +166,10 @@ fun MarkdownView(
     )
     return
   }
-  val renderContext = remember(openLink, imageLoader) { MarkdownRenderContext(openLink, imageLoader) }
+  val renderContext =
+    remember(openLink, imageLoader, normalizedBaseUrl) {
+      MarkdownRenderContext(openLink, imageLoader, normalizedBaseUrl)
+    }
   Column(modifier = modifier.fillMaxWidth()) {
     MarkdownBlocks(
       parent = root,
@@ -304,10 +319,11 @@ private fun MarkdownParagraph(
   if (refs != null) {
     val single = refs.singleOrNull()
     when {
-      single != null && !MarkdownText.isBadgeLikeImage(single.url, single.alt) -> {
+      single != null &&
+        !MarkdownText.isBadgeLikeImage(context.resolveImageUrl(single.url), single.alt) -> {
         MarkdownBlockImage(ref = single, context = context, modifier = Modifier.padding(bottom = bottom))
       }
-      refs.all { MarkdownText.isBadgeLikeImage(it.url, it.alt) } -> {
+      refs.all { MarkdownText.isBadgeLikeImage(context.resolveImageUrl(it.url), it.alt) } -> {
         FlowRow(
           modifier = Modifier.fillMaxWidth().padding(bottom = bottom),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -322,7 +338,7 @@ private fun MarkdownParagraph(
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = bottom)) {
           refs.forEach { ref ->
             key(ref) {
-              if (MarkdownText.isBadgeLikeImage(ref.url, ref.alt)) {
+              if (MarkdownText.isBadgeLikeImage(context.resolveImageUrl(ref.url), ref.alt)) {
                 FlowRow(
                   modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -567,7 +583,7 @@ private fun MarkdownLinkedImage(
     } else {
       Modifier
     }
-  val httpsUrl = MarkdownUrlPolicy.sanitizeHttps(ref.url)
+  val httpsUrl = context.resolveImageUrl(ref.url)
   Box(modifier = baseModifier) {
     if (httpsUrl == null) {
       MarkdownImageFallback(
@@ -604,7 +620,7 @@ private fun MarkdownBlockImage(
     } else {
       modifier.fillMaxWidth()
     }
-  val httpsUrl = MarkdownUrlPolicy.sanitizeHttps(ref.url)
+  val httpsUrl = context.resolveImageUrl(ref.url)
   Box(modifier = containerModifier) {
     if (httpsUrl == null) {
       MarkdownImageFallback(alt = ref.alt, modifier = Modifier.fillMaxWidth(), large = true)

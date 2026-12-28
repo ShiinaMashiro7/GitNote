@@ -271,4 +271,233 @@ class AiStateReducerTest {
     )
     assertNull(validateAiSettingsForm("https://api.deepseek.com", "m".repeat(AiSettingsRules.MODEL_MAX_LENGTH)).model)
   }
+
+  // ---- AI 设置：获取模型列表 ----
+
+  @Test
+  fun fetchModelsWithoutKeyShowsMissingKeyPromptWithoutLoading() {
+    var state = AiSettingsUiState(loaded = true, keyConfigured = false)
+    val blocked = reduceAiSettings(state, AiSettingsAction.FetchModelsRequested)
+    assertEquals(AiModelsError.MissingApiKey, blocked.modelsError)
+    assertFalse(blocked.modelsLoading)
+    assertEquals(AiSettingsBusy.None, blocked.busy)
+    assertTrue(blocked.canSubmit)
+    assertTrue(blocked.availableModels.isEmpty())
+    assertEquals(state.modelsRequestId, blocked.modelsRequestId)
+
+    // 未配置 Key 但输入了新 Key：提示清除并开始获取
+    state = reduceAiSettings(blocked, AiSettingsAction.ApiKeyChanged("sk-new"))
+    assertNull(state.modelsError)
+    state = reduceAiSettings(state, AiSettingsAction.FetchModelsRequested)
+    assertTrue(state.modelsLoading)
+    assertEquals(AiSettingsBusy.FetchingModels, state.busy)
+    assertFalse(state.canSubmit)
+    assertTrue(state.modelsRequestId > blocked.modelsRequestId)
+  }
+
+  @Test
+  fun fetchModelsSuccessOpensPickerAndSelectionFillsModelAndClearsErrors() {
+    var state = AiSettingsUiState(loaded = true, keyConfigured = true, model = "manual-model")
+    state = reduceAiSettings(state, AiSettingsAction.FetchModelsRequested)
+    val requestId = state.modelsRequestId
+    state = reduceAiSettings(state, AiSettingsAction.FetchModelsSucceeded(requestId, listOf("m1", "m2")))
+    assertEquals(listOf("m1", "m2"), state.availableModels)
+    assertTrue(state.modelPickerOpen)
+    assertNull(state.modelsError)
+    assertFalse(state.modelsLoading)
+    assertTrue(state.canSubmit)
+    assertEquals("不得覆盖用户已输入的模型名", "manual-model", state.model)
+    assertEquals("成功获取不算模型字段校验错误", null, state.errors.model)
+
+    // 已结束的请求/过期代号的结果被忽略
+    assertEquals(
+      state,
+      reduceAiSettings(state, AiSettingsAction.FetchModelsSucceeded(requestId, listOf("stale"))),
+    )
+    assertEquals(
+      state,
+      reduceAiSettings(state, AiSettingsAction.FetchModelsSucceeded(requestId - 1, listOf("stale"))),
+    )
+
+    state = reduceAiSettings(state, AiSettingsAction.ModelSelected("m2"))
+    assertEquals("m2", state.model)
+    assertFalse(state.modelPickerOpen)
+    assertNull(state.modelsError)
+    assertNull(state.errors.model)
+    assertEquals("列表保留，便于再次展开选择", listOf("m1", "m2"), state.availableModels)
+
+    // 手动输入仍然有效，并清掉模型列表错误
+    var withError =
+      reduceAiSettings(
+        AiSettingsUiState(loaded = true, keyConfigured = true, model = "m1"),
+        AiSettingsAction.FetchModelsRequested,
+      )
+    withError =
+      reduceAiSettings(
+        withError,
+        AiSettingsAction.FetchModelsFailed(withError.modelsRequestId, AppError.Offline),
+      )
+    val edited = reduceAiSettings(withError, AiSettingsAction.ModelChanged("typed-by-hand"))
+    assertEquals("typed-by-hand", edited.model)
+    assertNull(edited.modelsError)
+    assertNull(edited.errors.model)
+  }
+
+  @Test
+  fun fetchModelsEmptyAndFailureShowErrorNearModelField() {
+    var state = AiSettingsUiState(loaded = true, keyConfigured = true, model = "manual-model")
+    state = reduceAiSettings(state, AiSettingsAction.FetchModelsRequested)
+    val empty =
+      reduceAiSettings(
+        state,
+        AiSettingsAction.FetchModelsSucceeded(state.modelsRequestId, emptyList()),
+      )
+    assertEquals(AiModelsError.Empty, empty.modelsError)
+    assertTrue(empty.availableModels.isEmpty())
+    assertFalse(empty.modelPickerOpen)
+    assertEquals(AiSettingsBusy.None, empty.busy)
+    assertEquals("manual-model", empty.model)
+    assertTrue(empty.canSubmit)
+
+    state = reduceAiSettings(empty, AiSettingsAction.FetchModelsRequested)
+    val failed =
+      reduceAiSettings(
+        state,
+        AiSettingsAction.FetchModelsFailed(state.modelsRequestId, AppError.Unauthorized),
+      )
+    assertEquals(AiModelsError.Api(AppError.Unauthorized), failed.modelsError)
+    assertFalse(failed.modelPickerOpen)
+    assertTrue(failed.availableModels.isEmpty())
+    assertEquals(AiSettingsBusy.None, failed.busy)
+    assertEquals("manual-model", failed.model)
+    assertTrue(failed.canSubmit)
+
+    // 过期代号的失败被忽略
+    val fresh =
+      AiSettingsUiState(
+        loaded = true,
+        keyConfigured = true,
+        busy = AiSettingsBusy.FetchingModels,
+        modelsRequestId = 5L,
+      )
+    assertEquals(fresh, reduceAiSettings(fresh, AiSettingsAction.FetchModelsFailed(4L, AppError.Offline)))
+  }
+
+  @Test
+  fun fetchModelsWhenModelBlankFillsFirstReturnedModel() {
+    var state =
+      AiSettingsUiState(
+        loaded = true,
+        keyConfigured = true,
+        model = "   ",
+        errors = AiSettingsValidationErrors(model = AiSettingsFieldError.MODEL_REQUIRED),
+      )
+    state = reduceAiSettings(state, AiSettingsAction.FetchModelsRequested)
+    state = reduceAiSettings(state, AiSettingsAction.FetchModelsSucceeded(state.modelsRequestId, listOf("first", "second")))
+    assertEquals("first", state.model)
+    assertNull(state.errors.model)
+    assertEquals(listOf("first", "second"), state.availableModels)
+    assertTrue(state.modelPickerOpen)
+  }
+
+  @Test
+  fun baseUrlChangeClearsModelsErrorsAndInvalidatesInFlightFetch() {
+    var state = AiSettingsUiState(loaded = true, keyConfigured = true, model = "m")
+    state = reduceAiSettings(state, AiSettingsAction.FetchModelsRequested)
+    val requestId = state.modelsRequestId
+    state = reduceAiSettings(state, AiSettingsAction.FetchModelsSucceeded(requestId, listOf("m1", "m2")))
+    assertTrue(state.modelPickerOpen)
+
+    val changed = reduceAiSettings(state, AiSettingsAction.BaseUrlChanged("https://other.example.com/v1"))
+    assertTrue(changed.availableModels.isEmpty())
+    assertNull(changed.modelsError)
+    assertFalse(changed.modelPickerOpen)
+    assertTrue(changed.modelsRequestId > requestId)
+    // 旧请求结果到达时被丢弃
+    assertEquals(
+      changed,
+      reduceAiSettings(changed, AiSettingsAction.FetchModelsSucceeded(requestId, listOf("old"))),
+    )
+
+    // 错误也会随 Base URL 变化清空
+    var failing = AiSettingsUiState(loaded = true, keyConfigured = true)
+    failing = reduceAiSettings(failing, AiSettingsAction.FetchModelsRequested)
+    failing =
+      reduceAiSettings(
+        failing,
+        AiSettingsAction.FetchModelsFailed(failing.modelsRequestId, AppError.Offline),
+      )
+    assertEquals(AiModelsError.Api(AppError.Offline), failing.modelsError)
+    val cleared = reduceAiSettings(failing, AiSettingsAction.BaseUrlChanged("https://third.example.com/v1"))
+    assertNull(cleared.modelsError)
+
+    // 获取中修改 Base URL：加载态终止、允许重新操作，旧请求结果/失败都被忽略
+    var loading = AiSettingsUiState(loaded = true, keyConfigured = true)
+    loading = reduceAiSettings(loading, AiSettingsAction.FetchModelsRequested)
+    val oldId = loading.modelsRequestId
+    assertTrue(loading.modelsLoading)
+    val cancelled = reduceAiSettings(loading, AiSettingsAction.BaseUrlChanged("https://new.example.com"))
+    assertFalse(cancelled.modelsLoading)
+    assertEquals(AiSettingsBusy.None, cancelled.busy)
+    assertTrue(cancelled.canSubmit)
+    assertEquals(
+      cancelled,
+      reduceAiSettings(cancelled, AiSettingsAction.FetchModelsSucceeded(oldId, listOf("old"))),
+    )
+    assertEquals(
+      cancelled,
+      reduceAiSettings(cancelled, AiSettingsAction.FetchModelsFailed(oldId, AppError.Timeout)),
+    )
+  }
+
+  @Test
+  fun fetchingModelsBlocksSaveRemoveAndDuplicateFetch() {
+    var state = AiSettingsUiState(loaded = true, keyConfigured = true)
+    state = reduceAiSettings(state, AiSettingsAction.FetchModelsRequested)
+    assertTrue(state.modelsLoading)
+    val loading = state
+    assertEquals("加载中重复获取应被忽略", loading, reduceAiSettings(loading, AiSettingsAction.FetchModelsRequested))
+    assertEquals("加载中不得保存", loading, reduceAiSettings(loading, AiSettingsAction.SaveRequested))
+    assertEquals("加载中不得移除 Key", loading, reduceAiSettings(loading, AiSettingsAction.RemoveKeyRequested))
+
+    // 保存中同样不允许开始获取
+    var saving = AiSettingsUiState(loaded = true, keyConfigured = true)
+    saving = reduceAiSettings(saving, AiSettingsAction.SaveRequested)
+    assertTrue(saving.saving)
+    assertEquals(saving, reduceAiSettings(saving, AiSettingsAction.FetchModelsRequested))
+    assertFalse(saving.modelsLoading)
+
+    // 移除中同样不允许开始获取
+    var removing = AiSettingsUiState(loaded = true, keyConfigured = true)
+    removing = reduceAiSettings(removing, AiSettingsAction.RemoveKeyRequested)
+    assertTrue(removing.removingKey)
+    assertEquals(removing, reduceAiSettings(removing, AiSettingsAction.FetchModelsRequested))
+    assertFalse(removing.modelsLoading)
+  }
+
+  @Test
+  fun modelPickerDismissedOnlyClosesTheList() {
+    var state = AiSettingsUiState(loaded = true, keyConfigured = true, model = "m")
+    state = reduceAiSettings(state, AiSettingsAction.FetchModelsRequested)
+    state = reduceAiSettings(state, AiSettingsAction.FetchModelsSucceeded(state.modelsRequestId, listOf("m1", "m2")))
+    val closed = reduceAiSettings(state, AiSettingsAction.ModelPickerDismissed)
+    assertFalse(closed.modelPickerOpen)
+    assertEquals(listOf("m1", "m2"), closed.availableModels)
+    assertEquals(state.model, closed.model)
+    // 已收起时再次收起为 no-op
+    assertEquals(closed, reduceAiSettings(closed, AiSettingsAction.ModelPickerDismissed))
+  }
+
+  @Test
+  fun exposedBaseUrlRuleMatchesFormValidation() {
+    assertNull(validateAiBaseUrl("https://api.deepseek.com/v1"))
+    assertEquals(
+      AiSettingsFieldError.BASE_URL_REQUIRED,
+      validateAiBaseUrl("   "),
+    )
+    assertEquals(
+      AiSettingsFieldError.BASE_URL_INVALID,
+      validateAiBaseUrl("https://api.deepseek.com?x=1"),
+    )
+  }
 }

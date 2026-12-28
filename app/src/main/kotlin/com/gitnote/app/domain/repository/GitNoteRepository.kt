@@ -126,6 +126,14 @@ interface GitNoteRepository {
 
   suspend fun removeAiKey()
 
+  /**
+   * 获取 AI 端点当前可用的模型列表（OpenAI 兼容 `GET {baseUrl}/models`）。
+   *
+   * @param baseUrl 用户在设置页填写的 Base URL（必须为 https）。
+   * @param apiKey 本次新输入的 Key；为 null/空时使用已保存的 Key。仅用于本次请求，不落盘、不记录。
+   */
+  suspend fun fetchAiModels(baseUrl: String, apiKey: String? = null): AppResult<List<String>>
+
   /** 按当前模型/端点/README SHA 等查缓存；未命中返回 Success(null)。 */
   suspend fun findCachedAi(task: AiTask, repoId: Long): AppResult<AiResult?>
 

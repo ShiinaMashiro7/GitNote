@@ -1,5 +1,6 @@
 package com.gitnote.app.core.designsystem.markdown
 
+import com.gitnote.app.core.common.ReadmeMedia
 import java.util.Locale
 
 /**
@@ -7,7 +8,7 @@ import java.util.Locale
  *
  * 仅允许 `http`、`https`、`mailto`、`tel`。相对链接、`javascript:`、`data:`、
  * `file:`、`content:`、`intent:` 以及包含空白/控制字符/反斜杠的地址一律视为无效。
- * 无效链接在渲染时按纯文本显示且不可点击；图片只允许 `https`。
+ * 无效链接在渲染时按纯文本显示且不可点击；图片最终只允许 `https`。
  */
 object MarkdownUrlPolicy {
   private const val MAX_URL_LENGTH = 4096
@@ -50,6 +51,23 @@ object MarkdownUrlPolicy {
   /** 仅接受 https 的安全 URL（用于图片加载）；其余返回 null。 */
   fun sanitizeHttps(rawUrl: String?): String? =
     sanitize(rawUrl)?.takeIf { it.startsWith("https://", ignoreCase = true) }
+
+  /**
+   * 解析 Markdown / HTML `<img>` 的图片地址（渲染期使用，纯 JVM）。
+   *
+   * - [baseUrl] 为空（默认）时保持原行为：只接受已经是 `https://` 的地址，相对地址与协议相对
+   *   地址返回 null，由渲染器回退 alt。
+   * - [baseUrl] 非空（图片 CDN 根地址，如 ReadmeMedia.imageBaseUrl 生成的
+   *   `https://cdn.jsdelivr.net/gh/o/r@main/`）时：`https://` 与 `//host/...` 交给 ReadmeMedia 解析
+   *   （GitHub raw 绝对地址会改写到 jsDelivr CDN），`docs/a.png`、`./a.png`、`/a.png` 等相对地址
+   *   解析到该根地址下；`http:`、`data:`、`javascript:`、`file:` 等其它协议一律返回 null。
+   * - 最终结果必须是带非空主机的 https 地址且不含空白，否则返回 null。
+   */
+  fun resolveImageUrl(rawUrl: String?, baseUrl: String?): String? {
+    if (rawUrl.isNullOrBlank()) return null
+    if (baseUrl.isNullOrBlank()) return sanitizeHttps(rawUrl)
+    return ReadmeMedia.resolveImageUrl(rawUrl, baseUrl.trim())
+  }
 
   /** 是否为允许打开的链接。 */
   fun isSafe(rawUrl: String?): Boolean = sanitize(rawUrl) != null

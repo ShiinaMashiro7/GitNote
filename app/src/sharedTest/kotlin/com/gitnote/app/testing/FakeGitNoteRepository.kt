@@ -114,6 +114,9 @@ open class FakeGitNoteRepository : GitNoteRepository {
 
   override suspend fun removeAiKey() = notStubbedUnit("removeAiKey")
 
+  override suspend fun fetchAiModels(baseUrl: String, apiKey: String?): AppResult<List<String>> =
+    notStubbed("fetchAiModels")
+
   override suspend fun findCachedAi(task: AiTask, repoId: Long): AppResult<AiResult?> = notStubbed("findCachedAi")
 
   override suspend fun generateAi(task: AiTask, repoId: Long): AppResult<AiResult> = notStubbed("generateAi")

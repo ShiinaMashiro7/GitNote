@@ -73,6 +73,14 @@ systemProp.https.proxyPort=...
 
 在“我的 → AI 服务”填写 Base URL（默认 `https://api.deepseek.com`，必须 HTTPS）、模型名（默认 `deepseek-chat`）与自己的 API Key。Key 只在 Android Keystore 保护的本地存储中加密保存，界面只显示掩码，可移除；AI 只在用户点击“AI 速览/翻译”时调用，不自动发送 README，也没有内置免费额度。
 
+点击“获取模型”会用当前 Base URL 和本次输入（或已保存）的 Key 请求 OpenAI 兼容的 `GET /models`，成功后从内嵌列表点选即可回填模型名；服务商不支持该接口或返回空列表时仍可手动填写模型名。获取模型不会保存 Key，也不会发送任何 README 内容；选好模型后仍需点“保存配置”。
+
+## README 展示与封面
+
+- 详情页 README 由原生 Compose 渲染（CommonMark + GFM 表格/删除线），并用纯 Kotlin 预处理器支持常见 README HTML：`<p>`/`<div>`/`<center>`、`<h1>`–`<h6>`、`<a>`、`<img>`、`<picture>`、`<details>`/`<summary>`、`<br>`、`<b>`/`<strong>`、`<i>`/`<em>`、`<code>`/`<pre>`、列表、表格、引用、`<hr>` 等；`<script>`/`<style>`/`<svg>`/`<iframe>` 等整段丢弃，不执行脚本、不使用 WebView。居中/宽度/颜色等排版属性会简化为常规文本流，HTML 只做语义降级。
+- README 中的相对图片地址与 GitHub raw 绝对图片地址统一解析到 jsDelivr CDN（`https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}`），因为 `raw.githubusercontent.com` 在部分网络会被 DNS 污染或阻断（本环境模拟器解析到 127.0.0.1）。已缓存的历史 raw 封面地址也会在图片请求时自动改写到 CDN。非 https 或加载失败的图片回退 alt 文本，不影响正文阅读。
+- 仓库封面（卡片与详情页兜底）优先使用 README 中第一张**非徽章**图片：Markdown `![]()` 或 HTML `<img>` 按出现顺序提取，相对路径自动解析，代码块/行内代码内的图片不计入；`shields.io`、badgen、codecov、GitHub workflow 等徽章会跳过。README 没有可用图片时保持原逻辑：`coverUrl` 为空则用渐变 + 首字母兜底。
+
 ## 离线与演示数据
 
 - 真实数据来自 GitHub；打开过的信息流、仓库、README 与成功生成的 AI 结果会缓存到 Room，离线时继续显示最近缓存，并标注缓存/离线状态。
@@ -84,4 +92,5 @@ systemProp.https.proxyPort=...
 - 云备份与设备迁移已关闭；Manifest 只申请 `INTERNET`，禁止明文 HTTP。
 - 本地数据表与约束见数据库设计；清理缓存与个人数据的边界由测试守护。
 - Token/Key、README 原文与 Prompt 不写入日志；AI 输出只作为文本渲染，不执行其中任何内容，也不能触发 Star 等写操作。
+- README 图片由 jsDelivr（`cdn.jsdelivr.net`）第三方 CDN 提供；应用只向该 CDN 发起图片 GET 请求，不发送 Key、Token 或本地数据。
 - 0.1 不提供跨设备同步、自建后端、Git 客户端操作、Issue/PR/Follow、多账号或后台轮询。

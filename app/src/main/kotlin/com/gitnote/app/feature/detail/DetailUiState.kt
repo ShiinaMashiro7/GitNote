@@ -1,6 +1,7 @@
 package com.gitnote.app.feature.detail
 
 import com.gitnote.app.core.common.AppError
+import com.gitnote.app.core.common.ReadmeMedia
 import com.gitnote.app.core.common.TextUtils
 import com.gitnote.app.core.model.Readme
 import com.gitnote.app.core.model.RepoDetail
@@ -87,20 +88,14 @@ fun starUiAction(detail: RepoDetail?, loggedIn: Boolean, submitting: Boolean = f
     else -> StarUiAction.Toggle(target = !detail.starred)
   }
 
-private val MARKDOWN_IMAGE_REGEX =
-  Regex("""!\[[^\]]*]\(\s*(https://[^\s)"']+)(?:\s+"[^"]*")?\s*\)""")
-
 /**
- * 从 README Markdown 中按 `![alt](https://...)` 提取 https 图片地址：
- * 只接受 [TextUtils.isHttpsUrl] 通过的地址，去重并保持出现顺序；无图/空文本返回空列表。
+ * 从 README 中提取 https 图片地址（Markdown `![]()` 与 HTML `<img src>`，按出现顺序去重）：
+ * 相对地址按 [baseUrl]（仓库 raw 根地址）解析；代码块/行内代码中的图片不计入；
+ * 只接受 [TextUtils.isHttpsUrl] 通过的地址。无图/空文本返回空列表。
  */
-fun extractReadmeImageUrls(markdown: String?): List<String> {
+fun extractReadmeImageUrls(markdown: String?, baseUrl: String? = null): List<String> {
   if (markdown.isNullOrBlank()) return emptyList()
-  return MARKDOWN_IMAGE_REGEX.findAll(markdown)
-    .map { it.groupValues[1].trim() }
-    .filter { TextUtils.isHttpsUrl(it) }
-    .distinct()
-    .toList()
+  return ReadmeMedia.extractImageUrls(markdown, baseUrl)
 }
 
 /**

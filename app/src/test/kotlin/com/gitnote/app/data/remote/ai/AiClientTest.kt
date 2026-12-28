@@ -576,6 +576,94 @@ class AiClientTest {
     assertFalse(captured.contains("Bearer"))
     assertFalse(captured.contains("Authorization"))
   }
+
+  // ---- /models ----
+
+  @Test
+  fun `listModels parses OpenAI data array sends bearer and cleans ids`() = runBlocking {
+    server.enqueue(
+      aiJsonResponse(
+        """{"object":"list","data":[{"id":"deepseek-chat"},{"id":" deepseek-reasoner "},{"id":"deepseek-chat"},{"id":"bad model"},{"id":"${"x".repeat(101)}"},{"name":"only-name"}]}""",
+      ),
+    )
+    val models = aiClient.listModels(server.url("/v1/").toString(), apiKey).success()
+    assertEquals(listOf("deepseek-chat", "deepseek-reasoner", "only-name"), models)
+    val request = takeRequest()
+    assertEquals("GET", request.method)
+    assertEquals("/v1/models", request.path)
+    assertEquals("Bearer $apiKey", request.getHeader("Authorization"))
+    assertEquals("application/json", request.getHeader("Accept"))
+    assertEquals(AiClient.USER_AGENT, request.getHeader("User-Agent"))
+  }
+
+  @Test
+  fun `listModels accepts models array and top level array`() = runBlocking {
+    server.enqueue(aiJsonResponse("""{"models":[{"name":"models/gemini-pro"},{"id":"gemini-1.5-flash"}]}"""))
+    assertEquals(
+      listOf("models/gemini-pro", "gemini-1.5-flash"),
+      aiClient.listModels(server.url("/v1").toString(), apiKey).success(),
+    )
+    takeRequest()
+    server.enqueue(aiJsonResponse("""["qwen-max","qwen-plus",{"id":"qwen-turbo"}]"""))
+    assertEquals(
+      listOf("qwen-max", "qwen-plus", "qwen-turbo"),
+      aiClient.listModels(server.url("/v1/chat/completions").toString(), apiKey).success(),
+    )
+    assertEquals("/v1/models", takeRequest().path)
+  }
+
+  @Test
+  fun `listModels rejects missing key and invalid base url without sending request`() = runBlocking {
+    assertEquals(AppError.NoAiKey, aiClient.listModels(server.url("/v1/").toString(), "   ").failure())
+    assertTrue(
+      aiClient.listModels("ftp://example.com/v1", apiKey).failure() is AppError.Validation,
+    )
+    assertEquals(0, server.requestCount)
+  }
+
+  @Test
+  fun `listModels maps 401 404 and rate limit without leaking key`() = runBlocking {
+    server.enqueue(
+      aiJsonResponse(
+        """{"error":{"message":"Incorrect API key provided: $apiKey"}}""",
+        code = 401,
+      ),
+    )
+    assertEquals(AppError.Unauthorized, aiClient.listModels(server.url("/v1/").toString(), apiKey).failure())
+    takeRequest()
+
+    server.enqueue(aiJsonResponse("""{"error":{"message":"Not Found"}}""", code = 404))
+    val notFound = aiClient.listModels(server.url("/v1/").toString(), apiKey).failure()
+    assertTrue(notFound is AppError.Http && notFound.code == 404)
+    assertFalse((notFound as AppError.Http).detail.orEmpty().contains(apiKey))
+    takeRequest()
+
+    server.enqueue(aiJsonResponse("""{"error":{"message":"slow down"}}""", code = 429))
+    val limited = aiClient.listModels(server.url("/v1/").toString(), apiKey).failure()
+    assertTrue(limited is AppError.RateLimited)
+    takeRequest()
+    Unit
+  }
+
+  @Test
+  fun `listModels returns validation failures for empty or malformed body`() = runBlocking {
+    server.enqueue(aiJsonResponse("""{"data":[]}"""))
+    assertTrue(aiClient.listModels(server.url("/v1/").toString(), apiKey).failure() is AppError.Validation)
+    takeRequest()
+
+    server.enqueue(aiJsonResponse("""{"data":[{"id":"   "},{"id":"a b"}]}"""))
+    assertTrue(aiClient.listModels(server.url("/v1/").toString(), apiKey).failure() is AppError.Validation)
+    takeRequest()
+
+    server.enqueue(aiJsonResponse("not json"))
+    assertTrue(aiClient.listModels(server.url("/v1/").toString(), apiKey).failure() is AppError.Validation)
+    takeRequest()
+
+    server.enqueue(aiJsonResponse(""))
+    assertTrue(aiClient.listModels(server.url("/v1/").toString(), apiKey).failure() is AppError.Validation)
+    takeRequest()
+    Unit
+  }
 }
 
 private fun aiTestHttpClient(

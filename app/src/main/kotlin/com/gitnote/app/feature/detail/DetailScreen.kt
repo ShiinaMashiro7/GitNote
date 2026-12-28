@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
+import com.gitnote.app.core.common.ReadmeMedia
 import com.gitnote.app.core.designsystem.components.CoverArt
 import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
@@ -112,6 +113,16 @@ fun DetailScreen(
   var menuExpanded by remember { mutableStateOf(false) }
   var showHideDialog by remember { mutableStateOf(false) }
   val githubUrl = remember(repo?.htmlUrl) { safeGithubUrl(repo) }
+  // README 图片相对地址的解析基准：与 DetailHero 的封面提取使用同一套 raw 根地址。
+  val readmeBaseUrl =
+    remember(repo?.ownerLogin, repo?.name, detail?.readme?.branch, repo?.defaultBranch) {
+      val currentRepo = repo ?: return@remember null
+      ReadmeMedia.imageBaseUrl(
+        currentRepo.ownerLogin,
+        currentRepo.name,
+        detail.readme?.branch?.takeIf { it.isNotBlank() } ?: currentRepo.defaultBranch,
+      )
+    }
 
   Column(modifier = modifier.fillMaxSize().background(GitNoteSurface)) {
     ScreenTopBar(
@@ -203,6 +214,7 @@ fun DetailScreen(
             onRetryReadme = onRetryReadme,
             onShowTranslation = onShowTranslation,
             onRetryTranslation = onRetryTranslation,
+            baseUrl = readmeBaseUrl,
             modifier = Modifier.fillMaxWidth(),
           )
         }
@@ -250,7 +262,17 @@ private fun DetailHero(
   readme: Readme?,
   modifier: Modifier = Modifier,
 ) {
-  val images = remember(readme?.contentSha, readme?.markdown) { extractReadmeImageUrls(readme?.markdown) }
+  val rawBase =
+    remember(repo.ownerLogin, repo.name, readme?.branch, repo.defaultBranch) {
+      ReadmeMedia.imageBaseUrl(
+        repo.ownerLogin,
+        repo.name,
+        readme?.branch?.takeIf { it.isNotBlank() } ?: repo.defaultBranch,
+      )
+    }
+  val images = remember(readme?.contentSha, readme?.markdown, rawBase) {
+    extractReadmeImageUrls(readme?.markdown, rawBase)
+  }
   val coverDescription =
     stringResource(R.string.detail_cover_description, repo.name.ifBlank { repo.fullName })
   Box(
@@ -456,6 +478,7 @@ private fun DetailReadmeSection(
   onRetryReadme: () -> Unit,
   onShowTranslation: (Boolean) -> Unit,
   onRetryTranslation: () -> Unit,
+  baseUrl: String? = null,
   modifier: Modifier = Modifier,
 ) {
   Column(modifier = modifier.fillMaxWidth()) {
@@ -579,6 +602,7 @@ private fun DetailReadmeSection(
             MarkdownView(
               markdown = state.translation.text,
               modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+              baseUrl = baseUrl,
             )
           TranslationStatus.ERROR ->
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
@@ -623,6 +647,7 @@ private fun DetailReadmeSection(
         MarkdownView(
           markdown = readme.markdown,
           modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+          baseUrl = baseUrl,
         )
       }
       if (readme.isTruncated) {
