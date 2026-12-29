@@ -67,23 +67,35 @@ class TranslationSettingsViewModelTest {
   }
 
   @Test
+  fun `default translation engine is local`() = runTest(dispatcher) {
+    assertEquals(TranslationEngine.LOCAL, AppSettings().translationEngine)
+    assertEquals(TranslationEngine.LOCAL, TranslationEngine.fromStorage(null))
+
+    val repo = FakeTranslationRepository()
+    val vm = TranslationSettingsViewModel(repo)
+    advanceUntilIdle()
+
+    assertEquals(TranslationEngine.LOCAL, vm.state.value.engine)
+  }
+
+  @Test
   fun `selecting engine persists immediately and shows feedback`() = runTest(dispatcher) {
     val repo = FakeTranslationRepository()
     val vm = TranslationSettingsViewModel(repo)
     advanceUntilIdle()
 
-    vm.selectEngine(TranslationEngine.LOCAL)
+    vm.selectEngine(TranslationEngine.AI)
     advanceUntilIdle()
 
-    assertEquals(listOf(TranslationEngine.LOCAL), repo.engineCalls)
-    assertEquals(TranslationEngine.LOCAL, repo.settings.value.translationEngine)
+    assertEquals(listOf(TranslationEngine.AI), repo.engineCalls)
+    assertEquals(TranslationEngine.AI, repo.settings.value.translationEngine)
     val state = vm.state.value
-    assertEquals(TranslationEngine.LOCAL, state.engine)
+    assertEquals(TranslationEngine.AI, state.engine)
     assertNull(state.pending)
     assertEquals(TranslationSettingsFeedback.EngineSaved, state.feedback)
     assertNull(state.error)
 
-    vm.selectEngine(TranslationEngine.LOCAL)
+    vm.selectEngine(TranslationEngine.AI)
     advanceUntilIdle()
     assertEquals(1, repo.engineCalls.size)
   }
@@ -94,15 +106,15 @@ class TranslationSettingsViewModelTest {
     val vm = TranslationSettingsViewModel(repo)
     advanceUntilIdle()
 
-    vm.selectEngine(TranslationEngine.LOCAL)
+    vm.selectEngine(TranslationEngine.AI)
     advanceUntilIdle()
 
     val state = vm.state.value
-    assertEquals(TranslationEngine.AI, state.engine)
+    assertEquals(TranslationEngine.LOCAL, state.engine)
     assertNull(state.pending)
     assertEquals(AppError.Offline, state.error)
     assertNull(state.feedback)
-    assertEquals(TranslationEngine.AI, repo.settings.value.translationEngine)
+    assertEquals(TranslationEngine.LOCAL, repo.settings.value.translationEngine)
   }
 
   @Test
@@ -214,10 +226,10 @@ class TranslationSettingsViewModelTest {
     assertEquals(TranslationSettingsPending.LanguagePack, vm.state.value.pending)
     assertTrue(vm.state.value.packs.first { it.languageTag == "zh-CN" }.downloading)
 
-    vm.selectEngine(TranslationEngine.LOCAL)
+    vm.selectEngine(TranslationEngine.AI)
     runCurrent()
     assertTrue(repo.engineCalls.isEmpty())
-    assertEquals(TranslationEngine.AI, vm.state.value.engine)
+    assertEquals(TranslationEngine.LOCAL, vm.state.value.engine)
 
     gate.complete(Unit)
     advanceUntilIdle()
@@ -296,7 +308,7 @@ class TranslationSettingsViewModelTest {
     assertTrue(vm.state.value.loaded)
     assertEquals(AppError.Offline, vm.state.value.error)
     assertFalse(vm.state.value.packsLoading)
-    assertEquals(TranslationEngine.AI, vm.state.value.engine)
+    assertEquals(TranslationEngine.LOCAL, vm.state.value.engine)
   }
 
   private class FakeTranslationRepository(initial: AppSettings = AppSettings()) : FakeGitNoteRepository() {

@@ -256,6 +256,21 @@ class ReadmeLocalizedFetchTest {
   }
 
   @Test
+  fun findCachedAi_summary_repairsCoverFromCachedReadme(): Unit = runBlocking {
+    seedRepo()
+    seedReadme()
+    assertNull(db.repoDao().getRepo(101L)?.coverUrl)
+
+    val result = repository().findCachedAi(AiTask.README_SUMMARY, 101L)
+
+    assertTrue("expected cache lookup success, was $result", result is AppResult.Success)
+    assertEquals(
+      "https://cdn.jsdelivr.net/gh/octocat/hello-world@main/images/cover.png",
+      db.repoDao().getRepo(101L)?.coverUrl,
+    )
+  }
+
+  @Test
   fun findCachedAi_summary_loadsMissingReadme_thenServesCachedResult(): Unit = runBlocking {
     seedRepo()
     server.enqueue(json("""[{"name":"README.zh-CN.md","path":"README.zh-CN.md","type":"file"}]"""))

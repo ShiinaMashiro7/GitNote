@@ -192,7 +192,7 @@ enum class TranslationEngine(val storageValue: String) {
 
   companion object {
     fun fromStorage(value: String?): TranslationEngine =
-      entries.firstOrNull { it.storageValue == value } ?: AI
+      entries.firstOrNull { it.storageValue == value } ?: LOCAL
   }
 }
 
@@ -212,8 +212,8 @@ data class AppSettings(
   val aiCostReported: Boolean = false,
   /** debug 构建专用：开启后把 AI/翻译失败原因写入 Logcat 并弹出 Toast；release 忽略。 */
   val debugLoggingEnabled: Boolean = false,
-  /** 翻译引擎；默认 AI，保持旧版本升级后的行为不变。 */
-  val translationEngine: TranslationEngine = TranslationEngine.AI,
+  /** 翻译引擎；默认使用本地端侧翻译，用户可在翻译设置中切换为 AI。 */
+  val translationEngine: TranslationEngine = TranslationEngine.LOCAL,
   /** App 内 HTTP 代理（仅 OkHttp 的 GitHub/AI/图片请求）；关闭时跟随系统网络设置。 */
   val networkProxyEnabled: Boolean = false,
   val networkProxyHost: String = "",

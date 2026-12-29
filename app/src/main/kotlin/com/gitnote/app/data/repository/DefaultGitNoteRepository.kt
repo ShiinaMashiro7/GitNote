@@ -551,7 +551,7 @@ class DefaultGitNoteRepository(
             db.withTransaction {
               readmeDao.saveReadme(entity)
               if (cover != null && cover != repo.coverUrl) {
-                repoDao.updateRepo(repo.copy(coverUrl = cover))
+                repoDao.updateRepoCover(repoId, cover)
               }
             }
             trimCachesQuietly()
@@ -1222,20 +1222,46 @@ class DefaultGitNoteRepository(
    *
    * 本方法不使用 AI Key；`findCachedAi` 无 Key 也会触发这一次按需 README 请求，
    * 以保证缓存查询与 `generateAi` 使用同一份 README，无 README 时给出专门错误码而不是“尚未加载”。
+   * README 补拉或复用后都会根据 README 图片校正仓库封面，使卡片/详情预览图与当前 README 一致。
    */
   private suspend fun ensureReadmeForAi(task: AiTask, repoId: Long): AppResult<Unit> {
     if (task != AiTask.README_SUMMARY && task != AiTask.README_TRANSLATION) {
       return AppResult.Success(Unit)
     }
-    if (readmeDao.getReadme(repoId) != null) return AppResult.Success(Unit)
+    if (readmeDao.getReadme(repoId) != null) {
+      syncCoverFromReadme(repoId)
+      return AppResult.Success(Unit)
+    }
     return when (val refreshed = refreshReadme(repoId, force = false)) {
       is AppResult.Failure -> refreshed
       is AppResult.Success ->
         if (refreshed.value == null) {
           AppResult.Failure(AppError.Validation(AppError.README_MISSING))
         } else {
+          syncCoverFromReadme(repoId)
           AppResult.Success(Unit)
         }
+    }
+  }
+
+  /**
+   * 根据已缓存的 README 校正封面：取第一张非徽章图片；README 没有可用图片时保留现有封面。
+   * 只更新 cover_url 字段，避免覆盖并发刷新写入的其它仓库元数据。
+   */
+  private suspend fun syncCoverFromReadme(repoId: Long) {
+    val repo = repoDao.getRepo(repoId) ?: return
+    val readme = readmeDao.getReadme(repoId) ?: return
+    val cover =
+      ReadmeMedia.firstCoverImage(
+        readme.markdownText,
+        ReadmeMedia.imageBaseUrl(
+          repo.ownerLogin,
+          repo.repoName,
+          readme.branch.ifBlank { repo.defaultBranch },
+        ),
+      ) ?: return
+    if (cover != repo.coverUrl) {
+      withContext(ioDispatcher) { repoDao.updateRepoCover(repoId, cover) }
     }
   }
 

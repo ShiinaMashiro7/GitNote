@@ -35,7 +35,7 @@ data class LanguagePackUiState(
 
 data class TranslationSettingsUiState(
   val loaded: Boolean = false,
-  val engine: TranslationEngine = TranslationEngine.AI,
+  val engine: TranslationEngine = TranslationEngine.LOCAL,
   val targetLanguage: String = TranslationLanguages.ZH_CN,
   val keyConfigured: Boolean = false,
   val translateDescriptions: Boolean = false,

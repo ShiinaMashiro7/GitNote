@@ -59,6 +59,9 @@ abstract class RepoDao {
   @Query("UPDATE repo_cache SET fetched_at = :fetchedAt, etag = :etag WHERE repo_id = :repoId")
   abstract suspend fun updateRepoFetchMeta(repoId: Long, fetchedAt: Long, etag: String?): Int
 
+  @Query("UPDATE repo_cache SET cover_url = :coverUrl WHERE repo_id = :repoId")
+  abstract suspend fun updateRepoCover(repoId: Long, coverUrl: String?): Int
+
   @Query("DELETE FROM repo_cache WHERE repo_id = :repoId")
   abstract suspend fun deleteRepo(repoId: Long): Int
 
