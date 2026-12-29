@@ -7,8 +7,8 @@ plugins {
   alias(libs.plugins.ksp)
 }
 
-val defaultAppVersionCode = 9
-val defaultAppVersionName = "0.7.2"
+val defaultAppVersionCode = 1
+val defaultAppVersionName = "0.0.1"
 
 val localProperties = Properties().apply {
   val file = rootProject.file("local.properties")
