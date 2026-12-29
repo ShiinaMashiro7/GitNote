@@ -7,30 +7,50 @@ plugins {
   alias(libs.plugins.ksp)
 }
 
+val appVersionCode = 9
+val appVersionName = "0.7.2"
+
 val localProperties = Properties().apply {
   val file = rootProject.file("local.properties")
   if (file.exists()) file.inputStream().use { load(it) }
 }
+
+// Host builds may use local.properties or Gradle properties. CI/container builds
+// inject the same values through environment variables; environment wins.
+fun buildConfigValue(envName: String, propertyName: String): String =
+  listOf(
+    providers.environmentVariable(envName).orNull,
+    localProperties.getProperty(propertyName),
+    providers.gradleProperty(propertyName).orNull,
+  ).firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+
+val githubClientIdValue =
+  buildConfigValue("GITNOTE_GITHUB_CLIENT_ID", "gitnote.githubClientId")
 val githubClientId =
-  (localProperties.getProperty("gitnote.githubClientId")
-    ?: providers.gradleProperty("gitnote.githubClientId").orNull
-    ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+  githubClientIdValue
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
 
-// Release signing is optional and never committed. Put the four `gitnote.release*`
-// properties in local.properties (or Gradle properties) to produce an installable
-// signed APK; without them the release build remains unsigned for CI compatibility.
-fun signingProperty(name: String): String =
-  (localProperties.getProperty(name) ?: providers.gradleProperty(name).orNull).orEmpty().trim()
+val releaseStoreFile =
+  buildConfigValue("GITNOTE_RELEASE_STORE_FILE", "gitnote.releaseStoreFile")
+val releaseStorePassword =
+  buildConfigValue("GITNOTE_RELEASE_STORE_PASSWORD", "gitnote.releaseStorePassword")
+val releaseKeyAlias =
+  buildConfigValue("GITNOTE_RELEASE_KEY_ALIAS", "gitnote.releaseKeyAlias")
+val releaseKeyPassword =
+  buildConfigValue("GITNOTE_RELEASE_KEY_PASSWORD", "gitnote.releaseKeyPassword")
+val releaseSigningValues =
+  listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+val hasReleaseSigning = releaseSigningValues.all { it.isNotEmpty() }
 
-val releaseStoreFile = signingProperty("gitnote.releaseStoreFile")
-val releaseStorePassword = signingProperty("gitnote.releaseStorePassword")
-val releaseKeyAlias = signingProperty("gitnote.releaseKeyAlias")
-val releaseKeyPassword = signingProperty("gitnote.releaseKeyPassword")
-val hasReleaseSigning =
-  releaseStoreFile.isNotEmpty() &&
-    releaseStorePassword.isNotEmpty() &&
-    releaseKeyAlias.isNotEmpty() &&
-    releaseKeyPassword.isNotEmpty()
+if (releaseSigningValues.any { it.isNotEmpty() } && !hasReleaseSigning) {
+  throw GradleException(
+    "GitNote: release 签名配置不完整。请填写全部四项 gitnote.release* 属性，或全部留空以使用本机 debug 密钥。"
+  )
+}
+if (hasReleaseSigning && !rootProject.file(releaseStoreFile).isFile) {
+  throw GradleException("GitNote: 找不到 release 密钥库：${rootProject.file(releaseStoreFile).absolutePath}")
+}
 
 android {
   namespace = "com.gitnote.app"
@@ -40,8 +60,8 @@ android {
     applicationId = "com.gitnote.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 9
-    versionName = "0.7.2"
+    versionCode = appVersionCode
+    versionName = appVersionName
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
   }
@@ -62,18 +82,26 @@ android {
       buildConfigField("boolean", "DEMO_SEED_AVAILABLE", "true")
     }
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       buildConfigField("boolean", "DEMO_SEED_AVAILABLE", "false")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      if (hasReleaseSigning) {
-        signingConfig = signingConfigs.getByName("release")
+      // A fresh clone has no release keystore. Fall back to the local debug
+      // keystore so the release APK is still installable for self-built use;
+      // official publishing must provide its own release signing configuration.
+      signingConfig = if (hasReleaseSigning) {
+        signingConfigs.getByName("release")
+      } else {
+        signingConfigs.getByName("debug")
       }
     }
   }
+
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
   }
+
   buildFeatures {
     compose = true
     aidl = false
@@ -81,7 +109,21 @@ android {
     shaders = false
   }
 
+  // Produce installable APKs per ABI plus one universal fallback APK.
+  splits {
+    abi {
+      isEnable = true
+      reset()
+      include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+      isUniversalApk = true
+    }
+  }
+
   packaging {
+    jniLibs {
+      // Keep native libraries uncompressed and 16 KB page aligned in the APK.
+      useLegacyPackaging = false
+    }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -162,4 +204,52 @@ dependencies {
   androidTestImplementation(libs.androidx.test.runner)
   androidTestImplementation(libs.androidx.test.espresso.core)
   androidTestImplementation(libs.okhttp.mockwebserver)
+}
+
+fun buildSummaryText(buildType: String, signing: String): String {
+  val loginStatus =
+    if (githubClientIdValue.isNotEmpty()) {
+      "已配置 Client ID"
+    } else {
+      "未配置 Client ID（应用内 GitHub 登录与 Star 不可用）"
+    }
+  return listOf(
+    "[GitNote] 构建摘要",
+    "  版本: $appVersionName ($appVersionCode)",
+    "  类型: $buildType",
+    "  签名: $signing",
+    "  GitHub 登录: $loginStatus",
+    "  本地配置模板: local.properties.example",
+  ).joinToString("\n")
+}
+
+val printDebugBuildSummary = tasks.register("printDebugBuildSummary") {
+  group = "help"
+  description = "Prints the debug build configuration summary."
+  val summary = buildSummaryText("debug", "debug 密钥")
+  doLast {
+    logger.lifecycle(summary)
+  }
+}
+
+val printReleaseBuildSummary = tasks.register("printReleaseBuildSummary") {
+  group = "help"
+  description = "Prints the release build configuration summary."
+  val signing =
+    if (hasReleaseSigning) {
+      "发布密钥库"
+    } else {
+      "本机 debug 密钥（产物可直接安装，仅用于本地使用，不是官方发布签名）"
+    }
+  val summary = buildSummaryText("release", signing)
+  doLast {
+    logger.lifecycle(summary)
+  }
+}
+
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+  finalizedBy(printDebugBuildSummary)
+}
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+  finalizedBy(printReleaseBuildSummary)
 }

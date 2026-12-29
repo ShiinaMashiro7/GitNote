@@ -1,0 +1,21 @@
+# GitNote local configuration template.
+# Copy this file to local.properties (ignored by Git) and fill in what you need.
+# Never commit local.properties or real passwords / client IDs.
+
+# Android SDK path for local (non-container) builds. Container builds do not
+# need this. Android Studio normally writes it automatically, or use
+# ANDROID_HOME / ANDROID_SDK_ROOT in the environment.
+# sdk.dir=/absolute/path/to/Android/Sdk
+
+# Public GitHub OAuth App Client ID for Device Flow login.
+# When empty, in-app GitHub login and Star actions are unavailable.
+gitnote.githubClientId=
+
+# Release signing. Fill all four values to sign release APKs with your own
+# release keystore; leave all four empty/commented to use the local debug
+# keystore. Generate a keystore with:
+#   ./scripts/generate-release-keystore.sh
+# gitnote.releaseStoreFile=.run/gitnote-release.jks
+# gitnote.releaseStorePassword=
+# gitnote.releaseKeyAlias=gitnote
+# gitnote.releaseKeyPassword=

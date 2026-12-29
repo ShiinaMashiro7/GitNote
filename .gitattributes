@@ -1,0 +1,19 @@
+* text=auto eol=lf
+
+# Keep shell entrypoints LF for Linux containers and Windows entrypoints CRLF.
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets and archives must not be line-ending converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.jar binary
+*.jks binary
+*.keystore binary
+*.p12 binary
+*.pfx binary

@@ -1,4 +1,4 @@
-# 本地设计稿、参考 demo 与临时运行文件，不进入 Android 项目仓库。
+# Local design references, demos, prototype files, and release signing material.
 /design/
 /demo/
 /.run/
@@ -6,22 +6,30 @@
 # Android / Gradle
 *.iml
 .gradle
+.idea/
 /local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
 /build
 /captures
 .externalNativeBuild
 .cxx
-local.properties
 
-# Local deliverables / screenshots
+# Local screenshots.
 /artifacts/
 
-# Kotlin build caches
+# Kotlin build caches.
 /.kotlin/
+
+# Local credentials, signing material, and release binaries.
+*.jks
+*.keystore
+*.p12
+*.pfx
+/keystore.properties
+/signing.properties
+.env
+.env.*
+*.apk
+
+# OS files.
+.DS_Store
+Thumbs.db
