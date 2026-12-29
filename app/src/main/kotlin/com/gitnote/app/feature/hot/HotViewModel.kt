@@ -13,6 +13,7 @@ import com.gitnote.app.core.common.HotSource
 import com.gitnote.app.core.common.TimeProvider
 import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.domain.repository.GitNoteRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,7 @@ import kotlinx.coroutines.launch
  * - 分页观察流不再用 `onStart { emit(emptyList()) }` 占位：加载下一页重新订阅 1..N 页时，
  *   占位空列表会让 UI 短暂进入空态、销毁列表与滚动状态，表现为触底加载后跳回顶部。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class HotViewModel(
   private val repository: GitNoteRepository,
   private val timeProvider: TimeProvider = TimeProvider.System,

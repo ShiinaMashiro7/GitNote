@@ -81,14 +81,16 @@ app/schemas/                      Room 导出的数据库 schema
 
 ## 7. 构建与产物
 
-- Gradle Wrapper 9.1.0，Android Gradle Plugin 9.0.1，Kotlin 2.3.20；Gradle 运行在 JDK 21，Kotlin 工具链为 JDK 17。
+- Gradle Wrapper 9.3.1，Android Gradle Plugin 9.1.1，Kotlin 2.3.20；Gradle 运行在 JDK 21，Kotlin 工具链为 JDK 17。
 - 容器构建：`docker/Dockerfile` 固定 Android cmdline-tools 24.0、platform 36、build-tools 36.0.0 和 JDK 21/17；`scripts/container-build.sh` 负责镜像缓存、源码挂载、权限和产物回写。Dockerfile 不复制项目源码，构建上下文仅为 `docker/`；镜像不存在或 Dockerfile 变化时才重建，代码修改不会触发镜像层重建。
+- 构建脚本默认读取 `http_proxy` / `https_proxy` / `no_proxy`（以及大写形式），也可用 `GITNOTE_HTTP_PROXY`、`GITNOTE_HTTPS_PROXY`、`GITNOTE_NO_PROXY` 覆盖。代理通过 Docker build args 传给镜像构建步骤，并以环境变量和 Gradle JVM 系统属性传入构建容器；Dockerfile 只声明构建期 `ARG`，不持久化为镜像 `ENV`。`generate-release-keystore.sh` 构建镜像时使用同一组变量。
 - 本地配置模板为 `local.properties.example`，实际 `local.properties` 被忽略。`scripts/generate-release-keystore.sh` 使用宿主 `keytool` 或现有构建镜像生成 `.run/gitnote-release.jks` 并写入本地配置，已有密钥库拒绝覆盖。
 - Release 构建开启 R8 混淆与资源压缩，规则位于 `app/proguard-rules.pro`；debug 不压缩。
 - APK 按 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64` 拆分并保留 universal 包。
 - 原生库由 ML Kit、DataStore、AndroidX 依赖提供，项目本身没有 NDK/CMake 源码。构建时保持 `.so` 不压缩存储，发布前应确认 64 位库的 16 KB ELF 与 APK 对齐状态。
 - 构建产物位于 `app/build/outputs/`。容器构建不依赖宿主的 `local.properties`；本机构建通过 `ANDROID_HOME` 或本地 `local.properties` 指向 SDK。`local.properties`、`.run/` 等机器级文件不入库。发布签名配置只从未跟踪本地文件或环境变量读取，仓库和镜像不保存相关材料。
 - `assembleDebug` / `assembleRelease` 完成后输出构建摘要，包含版本、构建类型、签名方式和 GitHub 登录状态。Release 签名配置完整时使用发布密钥库；四项全部留空时使用本机 debug 密钥（产物可直接安装，仅适合本地使用，不代表官方发布签名）；只填写部分项时在配置阶段报错。`gitnote.githubClientId` 为空时摘要提示应用内 GitHub 登录与 Star 不可用。
+- GitHub Actions 发布流程位于 `.github/workflows/release.yml`，由 `vMAJOR.MINOR.PATCH` 标签触发；构建签名 release APK、重命名并按 ABI 上传到 GitHub Release，同时生成 `SHA256SUMS`。`versionName` 来自标签，`versionCode` 按 `major * 10000 + minor * 100 + patch` 覆盖注入。
 
 ## 8. 已知限制
 

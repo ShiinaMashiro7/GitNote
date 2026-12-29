@@ -11,6 +11,7 @@ import com.gitnote.app.core.common.DiscoverCategory
 import com.gitnote.app.core.common.FeedQueries
 import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.domain.repository.GitNoteRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
  * - 同一时刻最多只有一个刷新/加载下一页协程；切换分类会取消旧的请求。
  * - 缓存 TTL 与同查询并发合并由 repository 负责，这里只传 `force`。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class DiscoverViewModel(
   private val repository: GitNoteRepository,
 ) : ViewModel() {

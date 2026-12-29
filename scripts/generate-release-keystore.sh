@@ -12,6 +12,9 @@ WRITE_LOCAL_PROPERTIES=1
 RUNTIME="${CONTAINER_RUNTIME:-docker}"
 PLATFORM="${GITNOTE_CONTAINER_PLATFORM:-linux/amd64}"
 IMAGE="${GITNOTE_BUILDER_IMAGE:-gitnote-android-builder:36}"
+HTTP_PROXY_VALUE="${GITNOTE_HTTP_PROXY:-${http_proxy:-${HTTP_PROXY:-}}}"
+HTTPS_PROXY_VALUE="${GITNOTE_HTTPS_PROXY:-${https_proxy:-${HTTPS_PROXY:-}}}"
+NO_PROXY_VALUE="${GITNOTE_NO_PROXY:-${no_proxy:-${NO_PROXY:-}}}"
 
 usage() {
   cat <<'EOF'
@@ -34,6 +37,9 @@ usage() {
   CONTAINER_RUNTIME           没有宿主 keytool 时使用的容器运行时，默认 docker
   GITNOTE_BUILDER_IMAGE       没有宿主 keytool 时使用的构建镜像
   GITNOTE_LOCAL_PROPERTIES    要更新的本地配置文件路径
+  GITNOTE_HTTP_PROXY          HTTP 代理；默认回退 http_proxy / HTTP_PROXY
+  GITNOTE_HTTPS_PROXY         HTTPS 代理；默认回退 https_proxy / HTTPS_PROXY
+  GITNOTE_NO_PROXY            不走代理的地址列表；默认回退 no_proxy / NO_PROXY
 EOF
 }
 
@@ -149,7 +155,19 @@ if command -v keytool >/dev/null 2>&1; then
   keytool "${keytool_args[@]}" -keystore "$TMP_KS"
 elif command -v "$RUNTIME" >/dev/null 2>&1; then
   if [[ "${GITNOTE_SKIP_IMAGE_BUILD:-0}" != "1" ]] && ! "$RUNTIME" image inspect "$IMAGE" >/dev/null 2>&1; then
-    "$RUNTIME" build --platform "$PLATFORM" --file "$ROOT/docker/Dockerfile" --tag "$IMAGE" "$ROOT"
+    build_proxy_args=()
+    if [[ -n "$HTTP_PROXY_VALUE" ]]; then
+      build_proxy_args+=(--build-arg "HTTP_PROXY=$HTTP_PROXY_VALUE" --build-arg "http_proxy=$HTTP_PROXY_VALUE")
+    fi
+    if [[ -n "$HTTPS_PROXY_VALUE" ]]; then
+      build_proxy_args+=(--build-arg "HTTPS_PROXY=$HTTPS_PROXY_VALUE" --build-arg "https_proxy=$HTTPS_PROXY_VALUE")
+    fi
+    if [[ -n "$NO_PROXY_VALUE" ]]; then
+      build_proxy_args+=(--build-arg "NO_PROXY=$NO_PROXY_VALUE" --build-arg "no_proxy=$NO_PROXY_VALUE")
+    fi
+    "$RUNTIME" build --platform "$PLATFORM" \
+      "${build_proxy_args[@]}" \
+      --file "$ROOT/docker/Dockerfile" --tag "$IMAGE" "$ROOT/docker"
   fi
   "$RUNTIME" run --rm --platform "$PLATFORM" --user "$(id -u):$(id -g)" \
     -v "$OUT_DIR:/keystore-out" \

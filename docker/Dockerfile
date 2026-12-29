@@ -8,6 +8,15 @@ ARG ANDROID_CMD_TOOLS_SHA1=004febf4fc1c08a429c3a8bb9811ce5b48c69652
 ARG ANDROID_PLATFORM=36
 ARG ANDROID_BUILD_TOOLS=36.0.0
 
+# Build-time proxy settings. Docker exposes these to RUN steps only; they are
+# not persisted as ENV in the final image.
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+ARG NO_PROXY
+ARG http_proxy
+ARG https_proxy
+ARG no_proxy
+
 ENV ANDROID_HOME=/opt/android-sdk \
     ANDROID_SDK_ROOT=/opt/android-sdk \
     LANG=C.UTF-8 \

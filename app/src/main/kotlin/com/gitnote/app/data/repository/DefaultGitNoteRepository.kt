@@ -503,7 +503,7 @@ class DefaultGitNoteRepository(
           existing == null ||
           now - existing.fetchedAt > StorageDefaults.README_TTL_MS ||
           (repo.pushedAt != null && repo.pushedAt > existing.fetchedAt)
-      if (!stale && existing != null) {
+      if (existing != null && !stale) {
         if (now > existing.lastUsedAt) {
           withContext(ioDispatcher) { readmeDao.touchReadme(repoId, now) }
           return@safely AppResult.Success(existing.copy(lastUsedAt = now).toReadme())

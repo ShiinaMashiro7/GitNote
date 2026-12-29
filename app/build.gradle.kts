@@ -7,8 +7,8 @@ plugins {
   alias(libs.plugins.ksp)
 }
 
-val appVersionCode = 9
-val appVersionName = "0.7.2"
+val defaultAppVersionCode = 9
+val defaultAppVersionName = "0.7.2"
 
 val localProperties = Properties().apply {
   val file = rootProject.file("local.properties")
@@ -23,6 +23,18 @@ fun buildConfigValue(envName: String, propertyName: String): String =
     localProperties.getProperty(propertyName),
     providers.gradleProperty(propertyName).orNull,
   ).firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+
+val appVersionName =
+  buildConfigValue("GITNOTE_VERSION_NAME", "gitnote.versionName").ifEmpty { defaultAppVersionName }
+val appVersionCode =
+  buildConfigValue("GITNOTE_VERSION_CODE", "gitnote.versionCode").let { raw ->
+    if (raw.isEmpty()) {
+      defaultAppVersionCode
+    } else {
+      raw.toIntOrNull()?.takeIf { it > 0 }
+        ?: throw GradleException("GitNote: versionCode 必须是正整数：$raw")
+    }
+  }
 
 val githubClientIdValue =
   buildConfigValue("GITNOTE_GITHUB_CLIENT_ID", "gitnote.githubClientId")
@@ -123,17 +135,19 @@ android {
     jniLibs {
       // Keep native libraries uncompressed and 16 KB page aligned in the APK.
       useLegacyPackaging = false
+      // These libraries come pre-stripped from their AARs; package them as-is.
+      keepDebugSymbols += setOf("**/*.so")
     }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
   }
 
-  sourceSets["androidTest"].assets.srcDir("$projectDir/schemas")
+  sourceSets["androidTest"].assets.directories.add("$projectDir/schemas")
 
   sourceSets {
-    getByName("test").kotlin.srcDir("src/sharedTest/kotlin")
-    getByName("androidTest").kotlin.srcDir("src/sharedTest/kotlin")
+    getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
+    getByName("androidTest").kotlin.directories.add("src/sharedTest/kotlin")
   }
 }
 

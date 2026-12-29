@@ -2,8 +2,6 @@
 
 GitNote 是一款本地优先的 Android GitHub 项目发现与阅读应用：双列信息流浏览项目，原生渲染 README，按需用 AI 生成速览或翻译，在本机保存收藏和历史，并可选连接自己的 GitHub 账号。
 
-当前版本：**0.7.2**（versionCode 9）。
-
 ## 功能
 
 - **发现与搜索**：7 个主题分类、仓库与作者搜索、作者主页及其仓库列表，支持分页和离线缓存。
@@ -21,7 +19,7 @@ GitNote 是一款本地优先的 Android GitHub 项目发现与阅读应用：�
 - Kotlin 2.3.20、Jetpack Compose、Material 3、Navigation Compose。
 - Room 2.8.5 + KSP、DataStore Preferences。
 - OkHttp、kotlinx.serialization、Coil、CommonMark、Google ML Kit Translate。
-- Gradle Wrapper 9.1.0、Android Gradle Plugin 9.0.1、JDK 21 运行时 / JDK 17 工具链。
+- Gradle Wrapper 9.3.1、Android Gradle Plugin 9.1.1、JDK 21 运行时 / JDK 17 工具链。
 
 ## 容器构建（推荐）
 
@@ -47,6 +45,20 @@ GitNote 是一款本地优先的 Android GitHub 项目发现与阅读应用：�
 脚本默认使用 `docker` 和 `linux/amd64` 平台，可通过 `CONTAINER_RUNTIME=podman`、`GITNOTE_CONTAINER_PLATFORM` 修改；Gradle/Android 缓存位于 `~/.cache/gitnote-build`，可通过 `GITNOTE_CONTAINER_CACHE` 修改。项目目录挂载进容器，构建产物直接写回 `app/build/outputs/`。
 
 镜像固定 Android cmdline-tools 24.0、platform 36、build-tools 36.0.0 和 JDK 21/17。宿主的 Android SDK 配置不会覆盖容器内路径，也不会写回宿主文件；镜像中不包含任何配置值或密钥材料。
+
+### 网络代理
+
+构建脚本默认读取环境变量中的代理配置，同时用于镜像构建（apt、SDK 下载）和容器内 Gradle 依赖/发行版下载：
+
+```bash
+export http_proxy=http://127.0.0.1:7890
+export https_proxy=http://127.0.0.1:7890
+export no_proxy=localhost,127.0.0.1
+
+./scripts/container-build.sh release
+```
+
+支持 `http_proxy` / `https_proxy` / `no_proxy` 及对应的大写变量；需要显式覆盖时使用 `GITNOTE_HTTP_PROXY`、`GITNOTE_HTTPS_PROXY`、`GITNOTE_NO_PROXY`。代理值只传给镜像构建和容器运行环境，不作为持久化配置写入最终镜像。`generate-release-keystore.sh` 在需要构建镜像时也遵循同一组代理变量。
 
 ### 本地配置
 

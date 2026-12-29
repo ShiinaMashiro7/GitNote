@@ -1,0 +1,135 @@
+name: Release APK
+
+# Required repository secrets:
+# - GITNOTE_RELEASE_KEYSTORE_BASE64: base64-encoded release keystore
+# - GITNOTE_RELEASE_STORE_PASSWORD
+# - GITNOTE_RELEASE_KEY_ALIAS
+# - GITNOTE_RELEASE_KEY_PASSWORD
+# - GITNOTE_GITHUB_CLIENT_ID
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GITNOTE_RELEASE_STORE_FILE: .run/release.jks
+      GITNOTE_RELEASE_STORE_PASSWORD: ${{ secrets.GITNOTE_RELEASE_STORE_PASSWORD }}
+      GITNOTE_RELEASE_KEY_ALIAS: ${{ secrets.GITNOTE_RELEASE_KEY_ALIAS }}
+      GITNOTE_RELEASE_KEY_PASSWORD: ${{ secrets.GITNOTE_RELEASE_KEY_PASSWORD }}
+      GITNOTE_GITHUB_CLIENT_ID: ${{ secrets.GITNOTE_GITHUB_CLIENT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate tag and release configuration
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          KEYSTORE_BASE64: ${{ secrets.GITNOTE_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          case "$RELEASE_TAG" in
+            v*) version="${RELEASE_TAG#v}" ;;
+            *) echo "Tag must start with v: $RELEASE_TAG" >&2; exit 1 ;;
+          esac
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag must look like vMAJOR.MINOR.PATCH: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          IFS=. read -r major minor patch <<< "$version"
+          if ((10#$minor > 99 || 10#$patch > 99)); then
+            echo "Minor and patch must be between 0 and 99 for versionCode generation." >&2
+            exit 1
+          fi
+          version_code=$((10#$major * 10000 + 10#$minor * 100 + 10#$patch))
+          for name in GITNOTE_RELEASE_STORE_PASSWORD GITNOTE_RELEASE_KEY_ALIAS GITNOTE_RELEASE_KEY_PASSWORD GITNOTE_GITHUB_CLIENT_ID; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing repository secret for $name" >&2
+              exit 1
+            fi
+          done
+          if [[ -z "${KEYSTORE_BASE64:-}" ]]; then
+            echo "Missing repository secret GITNOTE_RELEASE_KEYSTORE_BASE64" >&2
+            exit 1
+          fi
+          mkdir -p .run
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > .run/release.jks
+          chmod 600 .run/release.jks
+          {
+            echo "version_name=$version"
+            echo "version_code=$version_code"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building GitNote $version ($version_code) for $RELEASE_TAG"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/gitnote-build/gradle
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Build signed release APKs
+        env:
+          GITNOTE_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          GITNOTE_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: ./scripts/container-build.sh release
+
+      - name: Collect release APKs and checksums
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
+            src="app/build/outputs/apk/release/app-${abi}-release.apk"
+            if [[ ! -f "$src" ]]; then
+              echo "Missing release APK: $src" >&2
+              exit 1
+            fi
+            cp "$src" "release-assets/gitnote-${VERSION_NAME}-${abi}.apk"
+          done
+          (cd release-assets && sha256sum *.apk > SHA256SUMS)
+
+      - name: Verify signatures and alignment
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint bash \
+            -v "$PWD:/workspace" -w /workspace \
+            gitnote-android-builder:36 -c '
+              set -e
+              for f in release-assets/*.apk; do
+                /opt/android-sdk/build-tools/36.0.0/apksigner verify "$f" >/dev/null
+                /opt/android-sdk/build-tools/36.0.0/zipalign -c -P 16 -v 4 "$f" >/dev/null
+                if /opt/android-sdk/build-tools/36.0.0/apksigner verify --print-certs "$f" | grep -q "CN=Android Debug"; then
+                  echo "Refusing debug-signed release APK: $f" >&2
+                  exit 1
+                fi
+              done
+            '
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" release-assets/*.apk release-assets/SHA256SUMS \
+            --title "GitNote v${VERSION_NAME}" \
+            --generate-notes \
+            --latest

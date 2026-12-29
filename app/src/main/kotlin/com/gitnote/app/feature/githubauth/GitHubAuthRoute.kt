@@ -1,5 +1,6 @@
 package com.gitnote.app.feature.githubauth
 
+import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,17 +28,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,6 +65,7 @@ import com.gitnote.app.core.designsystem.theme.GitNoteSoft
 import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 import com.gitnote.app.core.model.Account
 import com.gitnote.app.domain.repository.GitNoteRepository
+import kotlinx.coroutines.launch
 
 /**
  * GitHub 设备码授权页入口。
@@ -359,7 +362,8 @@ private fun WaitingContent(
   onStartDeviceFlow: () -> Unit,
   onBack: () -> Unit,
 ) {
-  val clipboard = LocalClipboardManager.current
+  val clipboard = LocalClipboard.current
+  val clipboardScope = rememberCoroutineScope()
   val uriHandler = LocalUriHandler.current
   val userCode = flow.device.userCode
   var copiedCode by remember(userCode) { mutableStateOf<String?>(null) }
@@ -455,8 +459,11 @@ private fun WaitingContent(
           if (copied) R.string.github_auth_copied else R.string.github_auth_copy_code,
         ),
       onClick = {
-        clipboard.setText(AnnotatedString(userCode))
-        copiedCode = userCode
+        clipboardScope.launch {
+          runCatching {
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("GitNote", userCode)))
+          }.onSuccess { copiedCode = userCode }
+        }
       },
       modifier = Modifier.weight(1f),
     )

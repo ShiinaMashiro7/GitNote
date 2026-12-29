@@ -13,6 +13,7 @@ import com.gitnote.app.core.model.Author
 import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.SearchSort
 import com.gitnote.app.domain.repository.GitNoteRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,7 @@ import kotlinx.coroutines.launch
  *   写入/清空通过 `addRecentSearch` / `clearRecentSearches`。
  * - 刷新失败时：有缓存保留内容并标 Stale/Offline；空缓存才进入错误态。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SearchViewModel(
   private val repository: GitNoteRepository,
   origin: String = "",
