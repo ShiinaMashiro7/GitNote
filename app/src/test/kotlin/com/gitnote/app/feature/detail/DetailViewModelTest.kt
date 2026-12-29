@@ -8,6 +8,7 @@ import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.Readme
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
+import com.gitnote.app.core.model.TranslationReadiness
 import com.gitnote.app.feature.author.AuthorMainDispatcherRule
 import com.gitnote.app.testing.FakeGitNoteRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -40,6 +41,10 @@ private class FakeDetailRepository : FakeGitNoteRepository() {
   var retryStarCalls = 0
   var cancelStarRetryCalls = 0
   val translateBlockCalls = mutableListOf<Pair<String, String>>()
+  var readinessResult: TranslationReadiness = TranslationReadiness.READY
+  var readinessCalls = 0
+  /** 可选检查闸门：验证检查进行中切换回原文会取消旧的可用性检查。 */
+  var readinessGate: CompletableDeferred<Unit>? = null
   var setSavedResult: AppResult<Unit> = AppResult.Success(Unit)
   var setHiddenResult: AppResult<Unit> = AppResult.Success(Unit)
   var translateBlockResult: AppResult<AiResult> = AppResult.Success(AiResult("译文", cached = false))
@@ -111,6 +116,12 @@ private class FakeDetailRepository : FakeGitNoteRepository() {
     translateBlockCalls += blockHash to markdown
     translateBlockGate?.await()
     return translateBlockResult
+  }
+
+  override suspend fun translationReadiness(): TranslationReadiness {
+    readinessCalls++
+    readinessGate?.await()
+    return readinessResult
   }
 }
 
@@ -659,5 +670,83 @@ class DetailViewModelTest {
     assertTrue(finalState.blockTranslations.isEmpty())
     assertNull(finalState.aiUsageNotice)
     assertEquals(1, fake.translateBlockCalls.size)
+  }
+
+  @Test
+  fun translation_missingDependencies_keepsOriginalAndShowsReason_withoutRequestingBlocks() {
+    val reasons =
+      listOf(
+        TranslationReadiness.NO_AI_KEY,
+        TranslationReadiness.MISSING_LOCAL_PACK,
+        TranslationReadiness.NO_AI_KEY_AND_MISSING_LOCAL_PACK,
+      )
+    for (reason in reasons) {
+      val (fake, viewModel) =
+        translationSetup(AppResult.Success(AiResult("不应请求的译文", cached = false)))
+      fake.readinessResult = reason
+
+      viewModel.setShowTranslation(true)
+
+      assertFalse("$reason 不应进入译文模式", viewModel.uiState.value.showTranslation)
+      assertEquals(reason, viewModel.uiState.value.translationUnavailableReason)
+      assertEquals(1, fake.readinessCalls)
+      // 未进入译文模式：可见回调也不能触发生成请求。
+      viewModel.onTranslationBlockVisible("block-1", "# 一\n\n正文")
+      assertTrue(fake.translateBlockCalls.isEmpty())
+    }
+  }
+
+  @Test
+  fun translation_afterFix_retriesCheckAndEntersMode_andOriginalClearsNotice() {
+    val (fake, viewModel) =
+      translationSetup(AppResult.Success(AiResult("译文章节", cached = false)))
+    fake.readinessResult = TranslationReadiness.NO_AI_KEY_AND_MISSING_LOCAL_PACK
+
+    viewModel.setShowTranslation(true)
+    assertEquals(
+      TranslationReadiness.NO_AI_KEY_AND_MISSING_LOCAL_PACK,
+      viewModel.uiState.value.translationUnavailableReason,
+    )
+
+    // 配置好依赖后再次点击“译文”：重新检查成功，进入译文模式并清除提示；仍不自动整篇请求。
+    fake.readinessResult = TranslationReadiness.READY
+    viewModel.setShowTranslation(true)
+    assertTrue(viewModel.uiState.value.showTranslation)
+    assertNull(viewModel.uiState.value.translationUnavailableReason)
+    assertEquals(2, fake.readinessCalls)
+    assertTrue(fake.translateBlockCalls.isEmpty())
+
+    // 点击“原文”也清除可能残留的提示。
+    viewModel.setShowTranslation(false)
+    assertFalse(viewModel.uiState.value.showTranslation)
+    assertNull(viewModel.uiState.value.translationUnavailableReason)
+    fake.readinessResult = TranslationReadiness.MISSING_LOCAL_PACK
+    viewModel.setShowTranslation(true)
+    assertEquals(
+      TranslationReadiness.MISSING_LOCAL_PACK,
+      viewModel.uiState.value.translationUnavailableReason,
+    )
+    viewModel.setShowTranslation(false)
+    assertNull(viewModel.uiState.value.translationUnavailableReason)
+  }
+
+  @Test
+  fun translation_cancelledReadinessCheck_doesNotEnterModeAfterReturningToOriginal() {
+    val (fake, viewModel) =
+      translationSetup(AppResult.Success(AiResult("译文章节", cached = false)))
+    fake.readinessResult = TranslationReadiness.NO_AI_KEY_AND_MISSING_LOCAL_PACK
+    val gate = CompletableDeferred<Unit>()
+    fake.readinessGate = gate
+
+    viewModel.setShowTranslation(true)
+    assertEquals(1, fake.readinessCalls)
+    assertFalse(viewModel.uiState.value.showTranslation)
+    assertNull(viewModel.uiState.value.translationUnavailableReason)
+
+    viewModel.setShowTranslation(false)
+    gate.complete(Unit)
+    assertFalse(viewModel.uiState.value.showTranslation)
+    assertNull(viewModel.uiState.value.translationUnavailableReason)
+    assertTrue(fake.translateBlockCalls.isEmpty())
   }
 }

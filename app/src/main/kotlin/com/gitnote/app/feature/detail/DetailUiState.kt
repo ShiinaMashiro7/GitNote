@@ -7,6 +7,7 @@ import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.Readme
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
+import com.gitnote.app.core.model.TranslationReadiness
 
 /** README 译文缓存/生成的 TTL：超过该时长视为过期，需要重新请求。 */
 const val README_TTL_MILLIS: Long = 24L * 60L * 60L * 1000L
@@ -57,6 +58,11 @@ data class DetailUiState(
    */
   val aiUsageNotice: AiUsageNotice? = null,
   val showTranslation: Boolean = false,
+  /**
+   * 点击“译文”时若当前翻译引擎缺少必要依赖（AI Key 或简体中文语言包），
+   * 保持原文模式并通过该字段展示原因；成功进入译文模式或切回原文时清空。
+   */
+  val translationUnavailableReason: TranslationReadiness? = null,
   val starSubmitting: Boolean = false,
   val savedInProgress: Boolean = false,
   val hideInProgress: Boolean = false,

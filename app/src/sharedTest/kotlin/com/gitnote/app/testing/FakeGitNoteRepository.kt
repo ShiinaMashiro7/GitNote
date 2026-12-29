@@ -21,6 +21,7 @@ import com.gitnote.app.core.model.Repository
 import com.gitnote.app.core.model.SearchSort
 import com.gitnote.app.core.model.SummaryFreshness
 import com.gitnote.app.core.model.TranslationEngine
+import com.gitnote.app.core.model.TranslationReadiness
 import com.gitnote.app.domain.repository.GitNoteRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -169,6 +170,8 @@ open class FakeGitNoteRepository : GitNoteRepository {
   ): AppResult<AiResult> = notStubbed("translateRepoDescription")
 
   override suspend fun localLanguagePackStates(): AppResult<Set<String>> = notStubbed("localLanguagePackStates")
+
+  override suspend fun translationReadiness(): TranslationReadiness = TranslationReadiness.READY
 
   override suspend fun downloadLocalLanguagePack(language: String): AppResult<Unit> =
     notStubbed("downloadLocalLanguagePack")

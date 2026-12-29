@@ -33,6 +33,8 @@ import com.gitnote.app.core.model.SearchSort
 import com.gitnote.app.core.model.SummaryFreshness
 import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.core.model.TranslationLanguages
+import com.gitnote.app.core.model.TranslationReadiness
+import com.gitnote.app.core.model.translationReadinessFor
 import com.gitnote.app.core.network.NetworkProxyRules
 import com.gitnote.app.data.local.AiResultCacheEntity
 import com.gitnote.app.data.local.GitNoteDatabase
@@ -1958,6 +1960,43 @@ class DefaultGitNoteRepository(
           AppResult.Success(result.value.filterTo(LinkedHashSet()) { TranslationLanguages.isSupported(it) })
       }
     }
+
+  override suspend fun translationReadiness(): TranslationReadiness {
+    val settings =
+      try {
+        observeSettings().first()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Throwable) {
+        // 读不到设置时不当成“缺少依赖”，让真正的翻译请求给出具体错误。
+        return TranslationReadiness.READY
+      }
+    if (settings.translationEngine == TranslationEngine.AI && settings.keyConfigured) {
+      return TranslationReadiness.READY
+    }
+    // AI 未配置 Key，或本地引擎需要确认中文包时才读取语言包状态，避免不必要地唤醒 ML Kit。
+    val chinesePackDownloaded =
+      when (val packs = localLanguagePackStates()) {
+        is AppResult.Success -> TranslationLanguages.ZH_CN in packs.value
+        is AppResult.Failure -> null
+      }
+    return when (settings.translationEngine) {
+      TranslationEngine.LOCAL ->
+        when (chinesePackDownloaded) {
+          true -> TranslationReadiness.READY
+          false -> translationReadinessFor(TranslationEngine.LOCAL, settings.keyConfigured, false)
+          // 语言包状态读取失败不等于“未下载”：放行到翻译请求，由分块失败提示给出真实原因。
+          null -> TranslationReadiness.READY
+        }
+      TranslationEngine.AI ->
+        when (chinesePackDownloaded) {
+          true -> TranslationReadiness.NO_AI_KEY
+          false -> TranslationReadiness.NO_AI_KEY_AND_MISSING_LOCAL_PACK
+          // 已知缺少 AI Key；语言包状态未知时不误报“本地语言包也未下载”。
+          null -> TranslationReadiness.NO_AI_KEY
+        }
+    }
+  }
 
   override suspend fun downloadLocalLanguagePack(language: String): AppResult<Unit> {
     val tag = language.trim()

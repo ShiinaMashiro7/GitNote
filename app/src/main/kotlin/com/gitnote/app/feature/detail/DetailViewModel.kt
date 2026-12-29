@@ -13,6 +13,7 @@ import com.gitnote.app.core.common.getOrNull
 import com.gitnote.app.core.common.runCatchingSuspend
 import com.gitnote.app.core.model.AiUsageNotice
 import com.gitnote.app.core.model.RepoDetail
+import com.gitnote.app.core.model.TranslationReadiness
 import com.gitnote.app.core.model.toUsageNotice
 import com.gitnote.app.domain.repository.GitNoteRepository
 import kotlinx.coroutines.Job
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** 需要交给 Route/宿主处理的一次性事件。 */
@@ -64,6 +66,7 @@ class DetailViewModel(
   private var initialJob: Job? = null
   private var readmeJob: Job? = null
   private var starJob: Job? = null
+  private var translationCheckJob: Job? = null
   private val blockTranslationJobs = mutableMapOf<String, Job>()
   private var translationReadmeSha: String? = null
 
@@ -91,6 +94,8 @@ class DetailViewModel(
             blockTranslations = if (invalidated) emptyMap() else state.blockTranslations,
             aiUsageNotice = if (invalidated) null else state.aiUsageNotice,
             showTranslation = if (newSha == null) false else state.showTranslation,
+            translationUnavailableReason =
+              if (newSha == null) null else state.translationUnavailableReason,
           )
         }
         // 缓存或刷新结果只要已经出现在页面上，就只记录一次“已打开”。
@@ -279,13 +284,46 @@ class DetailViewModel(
   }
 
   /**
-   * 切换原文/译文。切到译文时只打开译文模式，不整篇请求；具体分块由 LazyColumn 的可见项
-   * 通过 [onTranslationBlockVisible] 触发，滑到哪翻译哪。
+   * 切换原文/译文。切到译文时先只读检查当前引擎的依赖（AI Key / 简体中文语言包）：
+   * 缺少依赖时保持原文并记录 [DetailUiState.translationUnavailableReason] 供界面提示；
+   * 依赖齐全才打开译文模式，但仍不整篇请求——具体分块由 LazyColumn 的可见项触发。
    */
   fun setShowTranslation(show: Boolean) {
-    // 没有 README 时没有可翻译内容，不能仅靠状态回调进入译文模式。
-    if (show && _uiState.value.detail?.readme == null) return
-    _uiState.update { it.copy(showTranslation = show) }
+    if (!show) {
+      translationCheckJob?.cancel()
+      translationCheckJob = null
+      _uiState.update {
+        it.copy(showTranslation = false, translationUnavailableReason = null)
+      }
+      return
+    }
+    val state = _uiState.value
+    // 没有 README 时没有可翻译内容；已经在译文模式时不重复检查。
+    if (state.detail?.readme == null || state.showTranslation) return
+    translationCheckJob?.cancel()
+    if (state.translationUnavailableReason != null) {
+      _uiState.update { it.copy(translationUnavailableReason = null) }
+    }
+    translationCheckJob =
+      viewModelScope.launch {
+        val readiness =
+          try {
+            repository.translationReadiness()
+          } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+          } catch (_: Throwable) {
+            // 可用性检查本身异常时不误拦截，交给分块翻译请求呈现真实错误。
+            TranslationReadiness.READY
+          }
+        if (!isActive || _uiState.value.detail?.readme == null) return@launch
+        _uiState.update {
+          if (readiness == TranslationReadiness.READY) {
+            it.copy(showTranslation = true, translationUnavailableReason = null)
+          } else {
+            it.copy(showTranslation = false, translationUnavailableReason = readiness)
+          }
+        }
+      }
   }
 
   /** 某个翻译分块进入可见范围/预取范围：仅当尚未加载时请求（失败块不自动重试）。 */

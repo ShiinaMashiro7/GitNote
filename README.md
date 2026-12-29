@@ -8,7 +8,7 @@ GitNote 是一款本地优先的 Android GitHub 项目发现与阅读应用：�
 - **热门榜单**：GitHub Trending 网页榜（今天 / 七天 / 三十天）与按创建时间筛选的升星榜。
 - **README 阅读**：CommonMark + GFM 表格/删除线、常见 HTML 语义降级、中文 README 优先，图片和封面通过 jsDelivr 加载。
 - **AI 速览**：使用用户自己的 OpenAI 兼容服务；本地结果优先展示，后台核对 README 版本，可手动重新分析并显示 Token/费用用量。
-- **翻译**：可按章节懒翻译 README，也可预翻译仓库描述；默认使用 Google ML Kit 本地端侧翻译（英文 ↔ 简体中文），可在设置中切换为 AI 翻译。
+- **翻译**：可按章节懒翻译 README，也可预翻译仓库描述；默认使用 Google ML Kit 本地端侧翻译（英文 ↔ 简体中文），可在设置中切换为 AI 翻译。点击“译文”前会检查当前引擎依赖，缺少 AI Key 或简体中文语言包时直接提示无法翻译并停留在原文。
 - **收藏与历史**：本地收藏、GitHub Star、最近看过、隐藏项目和更新提醒。
 - **GitHub 账号**：设备码授权（Device Flow），只申请 `public_repo`，访问令牌保存在 Android Keystore 保护的本地存储中。
 - **隐私**：无自建后端、无 WebView、无跨设备同步；缓存与个人数据可分别清理。
@@ -98,7 +98,7 @@ cp local.properties.example local.properties
 - Debug APK：`app/build/outputs/apk/debug/app-<abi>-debug.apk`、`app/build/outputs/apk/debug/app-universal-debug.apk`。
 - Release APK：`app/build/outputs/apk/release/app-<abi>-release.apk`、`app/build/outputs/apk/release/app-universal-release.apk`。
 - ABI 包含 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64`，另提供 universal 兜底包；侧载时选择设备对应的 ABI，不确定时使用 universal。
-- Release 开启 R8 代码压缩与资源压缩，debug 不压缩。
+- Release 开启 R8 代码压缩与资源压缩，debug 不压缩；ML Kit 所需的 R8 keep 规则见 `app/proguard-rules.pro`。修改构建配置或升级 AGP 后，请用 release APK 实测语言包下载与翻译，并确认各 ABI 产物包含 `libtranslate_jni.so`。
 
 ## 本机构建（可选）
 

@@ -134,9 +134,9 @@ android {
   packaging {
     jniLibs {
       // Keep native libraries uncompressed and 16 KB page aligned in the APK.
+      // Do not add `keepDebugSymbols` here: with AGP 9.1.1 it made 64-bit split/universal
+      // APKs drop the AAR's libtranslate_jni.so during packaging, breaking ML Kit on arm64/x86_64.
       useLegacyPackaging = false
-      // These libraries come pre-stripped from their AARs; package them as-is.
-      keepDebugSymbols += setOf("**/*.so")
     }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"

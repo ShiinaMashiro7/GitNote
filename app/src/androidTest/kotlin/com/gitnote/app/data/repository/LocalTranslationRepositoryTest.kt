@@ -12,6 +12,7 @@ import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.AuthorRepoSort
 import com.gitnote.app.core.model.SearchSort
 import com.gitnote.app.core.model.TranslationEngine
+import com.gitnote.app.core.model.TranslationReadiness
 import com.gitnote.app.data.local.AiResultCacheEntity
 import com.gitnote.app.data.local.GitNoteDatabase
 import com.gitnote.app.data.local.RepoCacheEntity
@@ -230,6 +231,51 @@ class LocalTranslationRepositoryTest {
     val failure = result as AppResult.Failure
     assertEquals(AppError.NoAiKey, failure.error)
     assertTrue(backend.translateTexts.isEmpty())
+  }
+
+  @Test
+  fun translationReadiness_reflectsCurrentEngine_keyAndChinesePack(): Unit = runBlocking {
+    seedRepo()
+    var repository = repository()
+
+    // 默认本地引擎：既没有 AI Key 也没有中文语言包。
+    assertEquals(
+      TranslationReadiness.NO_AI_KEY_AND_MISSING_LOCAL_PACK,
+      repository.translationReadiness(),
+    )
+
+    backend.downloaded += "zh-CN"
+    assertEquals(TranslationReadiness.READY, repository.translationReadiness())
+
+    settings.state.value = settings.state.value.copy(translationEngine = TranslationEngine.AI)
+    assertEquals(TranslationReadiness.NO_AI_KEY, repository.translationReadiness())
+
+    backend.downloaded.clear()
+    assertEquals(
+      TranslationReadiness.NO_AI_KEY_AND_MISSING_LOCAL_PACK,
+      repository.translationReadiness(),
+    )
+
+    // 配置 AI Key 后：AI 引擎可翻译，即使用于本地的中文包尚未下载。
+    val secrets = MemorySecretStore(mapOf(SecretStore.AI_API_KEY to "test-key"))
+    repository = repository(secretStore = secrets)
+    repository.ensureInitialized()
+    assertEquals(TranslationReadiness.READY, repository.translationReadiness())
+
+    // 但切回本地引擎且仍缺中文包时，提示缺少语言包而不是缺少 AI Key。
+    settings.state.value = settings.state.value.copy(translationEngine = TranslationEngine.LOCAL)
+    assertEquals(TranslationReadiness.MISSING_LOCAL_PACK, repository.translationReadiness())
+
+    backend.downloaded += "zh-CN"
+    assertEquals(TranslationReadiness.READY, repository.translationReadiness())
+  }
+
+  @Test
+  fun translationReadiness_doesNotRequireAiKeyForLocalTranslation(): Unit = runBlocking {
+    backend.downloaded += "zh-CN"
+    settings.state.value = settings.state.value.copy(translationEngine = TranslationEngine.LOCAL)
+    val repository = repository()
+    assertEquals(TranslationReadiness.READY, repository.translationReadiness())
   }
 
   @Test

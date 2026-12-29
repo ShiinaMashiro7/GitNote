@@ -21,6 +21,7 @@ import com.gitnote.app.core.model.Repository
 import com.gitnote.app.core.model.SearchSort
 import com.gitnote.app.core.model.SummaryFreshness
 import com.gitnote.app.core.model.TranslationEngine
+import com.gitnote.app.core.model.TranslationReadiness
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -237,6 +238,15 @@ interface GitNoteRepository {
   // ---- 本地离线翻译语言包（ML Kit） ----
   /** 已下载语言包（App 语言标签集合，如 zh-CN / en）。 */
   suspend fun localLanguagePackStates(): AppResult<Set<String>>
+
+  /**
+   * 只读检查当前翻译引擎是否具备发起翻译所需的依赖，不发起网络、AI 或模型调用。
+   *
+   * AI 引擎检查 API Key 是否已配置；本地引擎检查简体中文语言包是否已下载。
+   * 检查本身失败（例如无法读取设置/语言包状态）时返回 [TranslationReadiness.READY]，
+   * 交给真正的翻译请求给出具体错误，避免误拦截。
+   */
+  suspend fun translationReadiness(): TranslationReadiness
 
   /** 下载语言包；用户主动触发，不强制 Wi-Fi。下载由 Google Play 服务处理，不走 App 的 HTTP 代理。 */
   suspend fun downloadLocalLanguagePack(language: String): AppResult<Unit>

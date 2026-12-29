@@ -47,7 +47,7 @@ app/schemas/                      Room 导出的数据库 schema
 | 搜索与作者 | 仓库/作者两种搜索、最近搜索、作者仓库本地排序与语言筛选。 |
 | 详情与 README | 缓存优先、ETag 条件刷新、原生 Compose 渲染 README、封面取首张非徽章图片。 |
 | AI 速览 | 本地结果优先展示，后台核对 README SHA 与生成配置；重新分析强制刷新 README 并绕过缓存。 |
-| 翻译 | 按章节分块懒翻译；支持 AI 与 ML Kit 本地引擎，失败分块只在用户点击重试时重发。 |
+| 翻译 | 按章节分块懒翻译；支持 AI 与 ML Kit 本地引擎，失败分块只在用户点击重试时重发；缺少当前引擎依赖时在“译文”入口直接提示并停留在原文。 |
 | 收藏与历史 | 本地收藏、GitHub Star、最近看过、隐藏项目及更新标记；底部角标统计有更新的收藏/Star。 |
 | 设置与数据 | 网络代理、翻译设置、AI 配置、清除缓存、清除个人数据；debug 构建额外提供演示数据入口。 |
 
@@ -77,6 +77,7 @@ app/schemas/                      Room 导出的数据库 schema
 - 分块翻译按标题和空行切分，代码块与复杂结构保持原文；块状态以内容 hash 索引，未译/翻译中/失败时显示原文。
 - AI 分析（速览/翻译）在 README 未加载时先按需抓取 README；README 写入缓存后会用第一张非徽章图片校正仓库封面，没有可用图片时保留现有封面。
 - 翻译引擎默认使用本地端侧翻译，可在翻译设置中切换为 AI；本地翻译只处理可翻译文字片段，保留 Markdown/HTML 结构、代码、链接目标与占位符，当前仅支持英文与简体中文互译。
+- 点击“译文”前先只读检查当前引擎依赖：AI 需要已配置 API Key，本地需要已下载简体中文语言包。缺少时停留在原文并在 README 下显示原因（缺少 AI Key、缺少本地语言包或两者都缺），不进入译文模式，也不发起分块翻译请求；可用性检查本身异常时放行，由实际翻译请求给出具体错误。该检查按配置判断，不区分 README 是否全部为中文。
 - 仓库描述预翻译默认关闭，只翻译 `description`，不写回仓库元数据，也不生成 README 或 AI 速览内容。
 
 ## 7. 构建与产物
@@ -85,9 +86,9 @@ app/schemas/                      Room 导出的数据库 schema
 - 容器构建：`docker/Dockerfile` 固定 Android cmdline-tools 24.0、platform 36、build-tools 36.0.0 和 JDK 21/17；`scripts/container-build.sh` 负责镜像缓存、源码挂载、权限和产物回写。Dockerfile 不复制项目源码，构建上下文仅为 `docker/`；镜像不存在或 Dockerfile 变化时才重建，代码修改不会触发镜像层重建。
 - 构建脚本默认读取 `http_proxy` / `https_proxy` / `no_proxy`（以及大写形式），也可用 `GITNOTE_HTTP_PROXY`、`GITNOTE_HTTPS_PROXY`、`GITNOTE_NO_PROXY` 覆盖。代理通过 Docker build args 传给镜像构建步骤，并以环境变量和 Gradle JVM 系统属性传入构建容器；Dockerfile 只声明构建期 `ARG`，不持久化为镜像 `ENV`。`generate-release-keystore.sh` 构建镜像时使用同一组变量。
 - 本地配置模板为 `local.properties.example`，实际 `local.properties` 被忽略。`scripts/generate-release-keystore.sh` 使用宿主 `keytool` 或现有构建镜像生成 `.run/gitnote-release.jks` 并写入本地配置，已有密钥库拒绝覆盖。
-- Release 构建开启 R8 混淆与资源压缩，规则位于 `app/proguard-rules.pro`；debug 不压缩。
-- APK 按 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64` 拆分并保留 universal 包。
-- 原生库由 ML Kit、DataStore、AndroidX 依赖提供，项目本身没有 NDK/CMake 源码。构建时保持 `.so` 不压缩存储，发布前应确认 64 位库的 16 KB ELF 与 APK 对齐状态。
+- Release 构建开启 R8 混淆与资源压缩，规则位于 `app/proguard-rules.pro`；debug 不压缩。`proguard-rules.pro` 保留了所有 `com.google.firebase.components.ComponentRegistrar` 实现类的无参构造函数：Firebase Components 通过反射实例化注册器，`firebase-components` 的 consumer 规则只保留类名，若再删掉构造器，ML Kit 会注册失败并让 `RemoteModelManager.getInstance()` 返回 null。不要移除该规则。
+- APK 按 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64` 拆分并保留 universal 包。`packaging.jniLibs` 只设置不压缩，不使用 `keepDebugSymbols`：AGP 9.1.1 下 `keepDebugSymbols += "**/*.so"` 会让 64 位 split/universal 包漏打 `libtranslate_jni.so`；升级 AGP 后需检查每个 ABI 包都包含该库。
+- 原生库由 ML Kit、DataStore、AndroidX 依赖提供，项目本身没有 NDK/CMake 源码。构建时保持 `.so` 不压缩存储。已核对 debug 与 release 的 ABI split 和 universal 包均包含对应 ABI 的 `libtranslate_jni.so`，且 `zipalign -c -P 16` 通过；升级 AGP 后需复核。
 - 构建产物位于 `app/build/outputs/`。容器构建不依赖宿主的 `local.properties`；本机构建通过 `ANDROID_HOME` 或本地 `local.properties` 指向 SDK。`local.properties`、`.run/` 等机器级文件不入库。发布签名配置只从未跟踪本地文件或环境变量读取，仓库和镜像不保存相关材料。
 - `assembleDebug` / `assembleRelease` 完成后输出构建摘要，包含版本、构建类型、签名方式和 GitHub 登录状态。Release 签名配置完整时使用发布密钥库；四项全部留空时使用本机 debug 密钥（产物可直接安装，仅适合本地使用，不代表官方发布签名）；只填写部分项时在配置阶段报错。`gitnote.githubClientId` 为空时摘要提示应用内 GitHub 登录与 Star 不可用。
 - GitHub Actions 发布流程位于 `.github/workflows/release.yml`，由 `vMAJOR.MINOR.PATCH` 标签触发；构建签名 release APK、重命名并按 ABI 上传到 GitHub Release，同时生成 `SHA256SUMS`。`versionName` 来自标签，`versionCode` 按 `major * 10000 + minor * 100 + patch` 覆盖注入。
@@ -100,5 +101,5 @@ app/schemas/                      Room 导出的数据库 schema
 - GitHub Trending 来自网页解析，页面改版可能导致当次刷新失败并保留旧缓存。
 - README HTML 只做语义降级：复杂样式、脚本、嵌入内容和部分布局属性不会按浏览器方式渲染。
 - 详情页不保存 README 负缓存；无 README 的仓库后续进入时仍会再次检查。
-- Release 的 R8 与资源压缩需要设备级冒烟验证；JVM 单测无法覆盖混淆后的全部反射路径。
+- Release 的 R8 与资源压缩需要设备级冒烟验证；JVM 单测无法覆盖混淆后的全部反射路径。本次已验证 release APK 的安装、启动，以及语言包下载能进入 DownloadManager 阶段且不再因缺少原生库或组件注册失败而立即报错；缺少翻译依赖提示在 debug APK 上实机和自动化测试中验证。测试模拟器对 ML Kit 模型下载返回 `HTTP_DATA_ERROR: unexpected end of stream`（无代理时 `ERR_CONNECTION_CLOSED`），真实语言包下载与 release 端到端翻译仍需在可访问 Google Play 服务的网络环境复测。
 - 设备测试需要模拟器或真机，不在基础容器范围内执行。

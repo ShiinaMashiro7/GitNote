@@ -90,6 +90,7 @@ import com.gitnote.app.core.designsystem.theme.GitNoteTranslucentChip
 import com.gitnote.app.core.model.Readme
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
+import com.gitnote.app.core.model.TranslationReadiness
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -522,6 +523,11 @@ private fun LazyListScope.detailReadmeItems(
     }
     return
   }
+  state.translationUnavailableReason?.let { reason ->
+    item(key = "detail-readme-translation-unavailable") {
+      TranslationUnavailableNotice(reason = reason)
+    }
+  }
   if (state.showTranslation) {
     item(key = "detail-readme-translation-hint") {
       Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
@@ -608,6 +614,53 @@ private fun DetailReadmeHeader(
           text = stringResource(R.string.detail_readme_translation),
           selected = state.showTranslation,
           onClick = { onShowTranslation(true) },
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun TranslationUnavailableNotice(reason: TranslationReadiness) {
+  if (reason == TranslationReadiness.READY) return
+  val bodyRes =
+    when (reason) {
+      TranslationReadiness.NO_AI_KEY -> R.string.detail_translation_unavailable_no_ai
+      TranslationReadiness.MISSING_LOCAL_PACK -> R.string.detail_translation_unavailable_no_pack
+      TranslationReadiness.NO_AI_KEY_AND_MISSING_LOCAL_PACK ->
+        R.string.detail_translation_unavailable_both
+      TranslationReadiness.READY -> return
+    }
+  Surface(
+    color = GitNoteRose,
+    shape = RoundedCornerShape(14.dp),
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.Top,
+    ) {
+      Icon(
+        imageVector = GitNoteIcons.Warning,
+        contentDescription = null,
+        tint = GitNoteRed,
+        modifier = Modifier.size(18.dp).padding(top = 1.dp),
+      )
+      Spacer(Modifier.width(8.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = stringResource(R.string.detail_translation_unavailable_title),
+          color = GitNoteRed,
+          fontSize = 13.sp,
+          lineHeight = 19.sp,
+          fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+          text = stringResource(bodyRes),
+          color = GitNoteRed,
+          fontSize = 12.sp,
+          lineHeight = 18.sp,
         )
       }
     }
