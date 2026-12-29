@@ -2,6 +2,21 @@
 
 GitNote 是一款本地优先的 Android GitHub 项目发现与阅读应用：双列信息流浏览项目，原生渲染 README，按需用 AI 生成速览或翻译，在本机保存收藏和历史，并可选连接自己的 GitHub 账号。
 
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-discover.png" width="260" alt="发现页：双列项目信息流"><br><sub>发现 · 双列信息流</sub></td>
+    <td align="center"><img src="docs/screenshots/02-hot.png" width="260" alt="热门页：仓库趋势榜与区间涨星榜"><br><sub>热门 · 趋势与区间涨星</sub></td>
+    <td align="center"><img src="docs/screenshots/03-detail-readme.png" width="260" alt="项目详情页：README 原生渲染"><br><sub>详情 · README 阅读</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/04-ai-overview.png" width="260" alt="AI 速览结果页"><br><sub>AI 速览 · 结果与用量</sub></td>
+    <td align="center"><img src="docs/screenshots/05-readme-translation.png" width="260" alt="README 译文模式"><br><sub>译文 · 按章节懒翻译</sub></td>
+    <td align="center"><img src="docs/screenshots/06-profile.png" width="260" alt="我的页面：账号、AI 用量与本地数据"><br><sub>我的 · 本地数据与设置</sub></td>
+  </tr>
+</table>
+
 ## 功能
 
 - **发现与搜索**：7 个主题分类、仓库与作者搜索、作者主页及其仓库列表，支持分页和离线缓存。
