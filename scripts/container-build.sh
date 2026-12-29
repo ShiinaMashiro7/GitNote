@@ -30,6 +30,9 @@ usage() {
   GITNOTE_SKIP_IMAGE_BUILD=1   跳过镜像构建/检查
   GITNOTE_LOCAL_PROPERTIES     指定容器使用的本机配置来源文件
 
+镜像只在不存在或 docker/Dockerfile 发生变化时重建；项目源码不参与镜像层，
+修改代码不会触发镜像重建。
+
 说明:
   首次运行会自动构建镜像；项目目录挂载到容器内 /workspace，产物直接写入
   app/build/outputs。新克隆的仓库不需要 local.properties 即可构建；本机的
@@ -107,8 +110,36 @@ mkdir -p \
   "$CACHE_ROOT/home" \
   "$CACHE_ROOT/tmp"
 
+hash_text() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 | awk '{print $NF}'
+  else
+    cksum | awk '{print $1 "-" $2}'
+  fi
+}
+
 if [[ "${GITNOTE_SKIP_IMAGE_BUILD:-0}" != "1" ]]; then
-  "$RUNTIME" build --platform "$PLATFORM" --file "$ROOT/docker/Dockerfile" --tag "$IMAGE" "$ROOT"
+  image_fingerprint="$({
+    printf 'platform=%s\n' "$PLATFORM"
+    cat "$ROOT/docker/Dockerfile"
+  } | hash_text)"
+  fingerprint_file="$CACHE_ROOT/image.fingerprint"
+  image_ready=0
+  if "$RUNTIME" image inspect "$IMAGE" >/dev/null 2>&1 &&
+    [[ -f "$fingerprint_file" ]] &&
+    [[ "$(cat "$fingerprint_file")" == "$image_fingerprint" ]]; then
+    image_ready=1
+  fi
+  if ((image_ready == 0)); then
+    # The build context is only docker/; application code is never sent to the
+    # image build and therefore cannot invalidate cached image layers.
+    "$RUNTIME" build --platform "$PLATFORM" --file "$ROOT/docker/Dockerfile" --tag "$IMAGE" "$ROOT/docker"
+    printf '%s\n' "$image_fingerprint" > "$fingerprint_file"
+  fi
 fi
 
 run_args=(

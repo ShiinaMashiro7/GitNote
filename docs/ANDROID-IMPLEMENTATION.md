@@ -75,13 +75,14 @@ app/schemas/                      Room 导出的数据库 schema
 - `MarkdownHtmlPreprocessor` 把常见 README HTML 规范化为 Markdown，再交给 CommonMark/GFM 和 Compose 渲染；`<script>`、`<style>`、`<iframe>` 等整段丢弃。
 - 获取 README 时先检查根目录文件，优先简体中文、其次繁体中文，最后回退默认 README；列表刷新不会预取 README。
 - 分块翻译按标题和空行切分，代码块与复杂结构保持原文；块状态以内容 hash 索引，未译/翻译中/失败时显示原文。
-- 本地翻译只处理可翻译文字片段，保留 Markdown/HTML 结构、代码、链接目标与占位符；当前仅支持英文与简体中文互译。
+- AI 分析（速览/翻译）在 README 未加载时先按需抓取 README；README 写入缓存后会用第一张非徽章图片校正仓库封面，没有可用图片时保留现有封面。
+- 翻译引擎默认使用本地端侧翻译，可在翻译设置中切换为 AI；本地翻译只处理可翻译文字片段，保留 Markdown/HTML 结构、代码、链接目标与占位符，当前仅支持英文与简体中文互译。
 - 仓库描述预翻译默认关闭，只翻译 `description`，不写回仓库元数据，也不生成 README 或 AI 速览内容。
 
 ## 7. 构建与产物
 
 - Gradle Wrapper 9.1.0，Android Gradle Plugin 9.0.1，Kotlin 2.3.20；Gradle 运行在 JDK 21，Kotlin 工具链为 JDK 17。
-- 容器构建：`docker/Dockerfile` 固定 Android cmdline-tools 24.0、platform 36、build-tools 36.0.0 和 JDK 21/17；`scripts/container-build.sh` 负责镜像缓存、源码挂载、权限和产物回写。
+- 容器构建：`docker/Dockerfile` 固定 Android cmdline-tools 24.0、platform 36、build-tools 36.0.0 和 JDK 21/17；`scripts/container-build.sh` 负责镜像缓存、源码挂载、权限和产物回写。Dockerfile 不复制项目源码，构建上下文仅为 `docker/`；镜像不存在或 Dockerfile 变化时才重建，代码修改不会触发镜像层重建。
 - 本地配置模板为 `local.properties.example`，实际 `local.properties` 被忽略。`scripts/generate-release-keystore.sh` 使用宿主 `keytool` 或现有构建镜像生成 `.run/gitnote-release.jks` 并写入本地配置，已有密钥库拒绝覆盖。
 - Release 构建开启 R8 混淆与资源压缩，规则位于 `app/proguard-rules.pro`；debug 不压缩。
 - APK 按 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64` 拆分并保留 universal 包。

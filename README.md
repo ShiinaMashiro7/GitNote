@@ -10,7 +10,7 @@ GitNote 是一款本地优先的 Android GitHub 项目发现与阅读应用：�
 - **热门榜单**：GitHub Trending 网页榜（今天 / 七天 / 三十天）与按创建时间筛选的升星榜。
 - **README 阅读**：CommonMark + GFM 表格/删除线、常见 HTML 语义降级、中文 README 优先，图片和封面通过 jsDelivr 加载。
 - **AI 速览**：使用用户自己的 OpenAI 兼容服务；本地结果优先展示，后台核对 README 版本，可手动重新分析并显示 Token/费用用量。
-- **翻译**：可按章节懒翻译 README，也可预翻译仓库描述；支持 AI 与 Google ML Kit 端侧翻译（英文 ↔ 简体中文）。
+- **翻译**：可按章节懒翻译 README，也可预翻译仓库描述；默认使用 Google ML Kit 本地端侧翻译（英文 ↔ 简体中文），可在设置中切换为 AI 翻译。
 - **收藏与历史**：本地收藏、GitHub Star、最近看过、隐藏项目和更新提醒。
 - **GitHub 账号**：设备码授权（Device Flow），只申请 `public_repo`，访问令牌保存在 Android Keystore 保护的本地存储中。
 - **隐私**：无自建后端、无 WebView、无跨设备同步；缓存与个人数据可分别清理。
@@ -25,7 +25,7 @@ GitNote 是一款本地优先的 Android GitHub 项目发现与阅读应用：�
 
 ## 容器构建（推荐）
 
-只需要本机安装 Docker（Linux、macOS 或 WSL，脚本使用 bash），不需要安装 JDK、Android SDK 或额外配置 Gradle 路径。首次运行会自动构建镜像，后续复用缓存。
+只需要本机安装 Docker（Linux、macOS 或 WSL，脚本使用 bash），不需要安装 JDK、Android SDK 或额外配置 Gradle 路径。首次运行会自动构建镜像，后续复用缓存。项目源码不参与镜像构建，修改代码不会触发镜像层重建；镜像只在不存在或 `docker/Dockerfile` 变化时重建。
 
 ```bash
 # debug APK（按 ABI 拆分，并保留 universal 包）
