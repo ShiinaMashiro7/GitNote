@@ -135,4 +135,12 @@ cp local.properties.example local.properties
 ## 文档
 
 - [Android 实现说明](docs/ANDROID-IMPLEMENTATION.md)：模块结构、数据层、网络与构建约定。
-- 产品设计稿、参考 demo 和截图只保留在本地，不进入版本库。
+- README 展示用的实机截图位于 [`docs/screenshots/`](docs/screenshots/)；产品设计稿、参考 demo 等本地素材不进入版本库。
+
+## 许可证
+
+除另有说明外，本仓库中的项目源代码、文档、图标与截图采用 [Apache License 2.0](LICENSE) 授权，Copyright 2026 ShiinaMashiro7。
+
+- [LICENSE](LICENSE)：Apache-2.0 完整文本
+- [NOTICE](NOTICE)：项目版权与归属声明
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：主要第三方依赖及其许可证；其中 Google ML Kit Translate 适用 Google 的 ML Kit Terms of Service，不属于 Apache-2.0 授权范围。
