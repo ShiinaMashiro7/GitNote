@@ -11,9 +11,8 @@
     <string name="profile_row_preferences">喜好设置</string>
     <string name="profile_hint_preferences_auto">自动推断</string>
     <string name="profile_preferences_dialog_title">喜好设置</string>
-    <string name="profile_preferences_dialog_description">选择想看的类型，只用于“推荐”。不选任何类型时，会根据本机的收藏、Star 与浏览记录自动判断；最多 %1$d 个。</string>
     <string name="profile_preferences_reset">恢复自动</string>
-    <string name="profile_preferences_empty">未选择 = 自动推断</string>
+    <string name="profile_preferences_empty">自动推荐</string>
     <string name="profile_row_network_settings">网络设置</string>
     <string name="profile_hint_network_proxy_on">HTTP 代理 %1$s:%2$d</string>
     <string name="profile_hint_network_proxy_off">未启用（跟随系统）</string>
@@ -23,24 +22,24 @@
 
     <!-- 网络设置 -->
     <string name="network_settings_title">网络设置</string>
-    <string name="network_settings_heading">网络代理</string>
-    <string name="network_settings_intro">为 GitHub 接口、AI 服务和图片请求设置 HTTP 代理，保存后立即生效。关闭时使用系统默认网络/代理设置；这里不修改系统代理，也不影响系统浏览器中的 GitHub 授权页和本地语言包下载。</string>
-    <string name="network_settings_enable_title">使用代理</string>
-    <string name="network_settings_enable_hint">仅对本 App 的 OkHttp 请求生效（GitHub API、Trending、令牌刷新、AI 与图片）</string>
+    <string name="network_settings_enable_title">HTTP 代理</string>
+    <string name="network_settings_enable_hint">用于应用内的 GitHub、AI 和图片请求</string>
+    <string name="network_settings_system_hint">跟随系统网络</string>
     <string name="network_settings_host_label">代理主机</string>
-    <string name="network_settings_host_placeholder">例如 192.168.1.10 或 proxy.example.com</string>
-    <string name="network_settings_host_support">只填域名或 IP，不要包含 http:// 或 https://；不支持代理认证。</string>
+    <string name="network_settings_host_placeholder">域名或 IP</string>
     <string name="network_settings_port_label">端口</string>
-    <string name="network_settings_port_placeholder">例如 7890</string>
-    <string name="network_settings_save">保存代理设置</string>
+    <string name="network_settings_port_placeholder">7890</string>
+    <string name="network_settings_save">保存</string>
     <string name="network_settings_saving">正在保存…</string>
-    <string name="network_settings_saved_enabled">代理设置已保存，后续网络请求会使用 %1$s:%2$d</string>
-    <string name="network_settings_saved_disabled">已关闭 App 内代理，后续请求将跟随系统网络设置</string>
-    <string name="network_settings_note">说明：GitHub 授权页在系统浏览器打开，网页请求不受这里的代理影响；本地翻译（ML Kit）的语言包由 Google Play 服务下载，也不经过这里的代理。当前仅支持无认证的 HTTP/HTTPS 代理，必须能建立 CONNECT 隧道；纯 SOCKS 端口不可用。</string>
+    <string name="network_settings_saved">网络设置已保存</string>
+    <string name="network_settings_note">主机只填域名或 IP。支持可建立 CONNECT 隧道的无认证 HTTP 代理。浏览器和离线语言包下载使用系统网络。</string>
 
     <!-- 翻译设置 -->
     <string name="translation_settings_title">翻译设置</string>
     <string name="translation_settings_heading">翻译引擎</string>
+    <string name="translation_settings_unavailable">请先下载简体中文语言包，或到「AI 服务」配置 API Key。</string>
+    <string name="translation_settings_switch_local">当前 AI 翻译缺少 API Key，可切换到已就绪的本地翻译。</string>
+    <string name="translation_settings_switch_ai">当前本地翻译缺少语言包，可下载语言包或切换到 AI 翻译。</string>
     <string name="translation_settings_engine_ai_title">AI 翻译</string>
     <string name="translation_settings_engine_ai_body">调用已配置的 AI 服务，适合复杂段落和术语；需要网络与 API Key，可能较慢并产生费用。</string>
     <string name="translation_settings_engine_local_title">本地翻译</string>
@@ -54,7 +53,8 @@
     <string name="translation_settings_language_en_tag">en</string>
     <string name="translation_settings_language_pending">正在保存语言…</string>
     <string name="translation_settings_descriptions_heading">仓库描述</string>
-    <string name="translation_settings_descriptions_title">预翻译仓库描述</string>
+    <string name="translation_settings_descriptions_title">自动翻译仓库描述</string>
+    <string name="translation_settings_descriptions_cost">浏览列表时自动请求 AI，可能产生费用。</string>
     <string name="translation_settings_descriptions_body">开启后，列表卡片会在原描述下方显示译文。只翻译仓库的 description，不预生成 README 翻译或 AI 速览；使用当前翻译引擎与全局默认语言。</string>
     <string name="translation_settings_descriptions_ai_note">AI 模式会为每个新描述调用一次 AI，可能产生 Token 费用；未配置 AI Key 时不会发起翻译。译文按描述内容与当前配置缓存，命中缓存不重复计费。</string>
     <string name="translation_settings_descriptions_local_note">本地模式不需要 AI Key，只支持英文与简体中文；翻译成简体中文前需要已下载简体中文语言包。描述中混有日文、韩文、俄文等其他语言时，只翻译其中可翻译的英文/中文片段，其余内容原样保留。</string>

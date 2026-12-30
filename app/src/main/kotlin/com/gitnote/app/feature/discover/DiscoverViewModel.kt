@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 /**
  * 发现页 ViewModel。
  *
- * - 7 个分类分别映射到 [FeedQueries.discoverQuery] / [FeedQueries.discoverSort]（BEST_MATCH）。
+ * - 频道通过 [FeedQueries.discoverQuery] / [FeedQueries.discoverSort] 映射为推荐会话。
  * - 当前 tab 的每一页单独订阅 Room Flow，并按页号保存最新快照；加载更多只订阅新的一页并追加，
  *   不会重新订阅 1..N 页、也不会用新的整表替换已经展示的前缀。
  * - 刷新成功只保留第 1 页；切换频道时在内存里保存每个 tab 的已加载页数、列表和是否还有更多。
@@ -36,7 +36,9 @@ class DiscoverViewModel(
   private data class TabSnapshot(
     val pages: Int,
     val cards: List<RepoCard>,
+    val pageCards: Map<Int, List<RepoCard>>,
     val hasMore: Boolean,
+    val scrollToTopTick: Long,
   )
 
   private val tabSnapshots = HashMap<DiscoverCategory, TabSnapshot>()
@@ -95,8 +97,7 @@ class DiscoverViewModel(
     viewModelScope.launch {
       dismissedRecommendationIds.collect { renderCardsIfReady() }
     }
-    // 先订阅第 1 页：有本地页缓存时可以立即展示，刷新在后台继续。
-    resetPageSubscriptions(DiscoverCategory.FOR_YOU, pages = 1)
+    // 仓库先校验第 1 页缓存，再展示订阅到的内容。
     refresh(force = false)
   }
 
@@ -115,7 +116,9 @@ class DiscoverViewModel(
         TabSnapshot(
           pages = loadedPages.coerceAtLeast(1),
           cards = currentState.cards,
+          pageCards = pageCards.toMap(),
           hasMore = currentState.hasMore,
+          scrollToTopTick = currentState.scrollToTopTick,
         )
     } else {
       // 还没加载出任何内容的 tab 不保留空快照，回来时按首次进入重新加载。
@@ -138,19 +141,19 @@ class DiscoverViewModel(
         loadMoreError = null,
         bookmarkFailed = false,
         refreshSucceeded = false,
-        scrollToTopTick = it.scrollToTopTick + 1,
+        scrollToTopTick = restored?.scrollToTopTick ?: 0L,
       )
     }
     if (restored != null) {
-      // 恢复快照后按页重新订阅 Room，书签/翻译变化仍能反映到列表；等所有页都发射后再替换快照。
-      resetPageSubscriptions(category, restored.pages)
+      // 恢复快照后续订 Room，书签和翻译的变化仍会更新到列表。
+      resetPageSubscriptions(category, restored.pages, restored.pageCards)
       if (category == DiscoverCategory.FOR_YOU && interestScopeDirty) {
         // 防御性：喜好变化后旧快照已经被清掉；若仍有 dirty 标记则必须重建。
         interestScopeDirty = false
         refresh(force = true)
       }
     } else {
-      resetPageSubscriptions(category, 1)
+      resetPageSubscriptions(category, 0)
       val forceRebuild = category == DiscoverCategory.FOR_YOU && interestScopeDirty
       if (forceRebuild) interestScopeDirty = false
       refresh(force = forceRebuild)
@@ -189,7 +192,7 @@ class DiscoverViewModel(
   }
 
   /**
-   * 保存主页频道数组（有序、最多 4 个、不含“推荐”）。只改主页 tab：
+   * 保存主页频道数组（有序、不含“推荐”）。只改主页 tab：
    * 不影响设置里的喜好，也不触发推荐重新取数；如果正在浏览的频道被移除，会退回“推荐”。
    */
   fun setHomeChannels(channels: List<DiscoverCategory>) {
@@ -197,7 +200,6 @@ class DiscoverViewModel(
       channels
         .filter { it != DiscoverCategory.FOR_YOU }
         .distinct()
-        .take(FeedQueries.MAX_HOME_CHANNELS)
     if (normalized == _state.value.homeChannels) return
     viewModelScope.launch {
       when (val result = safeCall { repository.setHomeChannels(normalized) }) {
@@ -234,19 +236,16 @@ class DiscoverViewModel(
 
   /**
    * 加载下一页：请求下一页后只为这一页新增一个 Room 订阅，新页发射后追加到当前列表。
-   * 刷新中、已加载更多中、没有更多或超过 GitHub 理论安全页数（168 页）时忽略。
+   * 只有仓库报告还有更多候选时才加载下一页。
    */
   fun loadMore() {
     val current = _state.value
     if (refreshJob?.isActive == true) return
-    if (!current.hasMore || current.isLoadingMore || current.isInitialLoading || current.isRefreshing) return
+    if (!current.hasMore || current.isLoadingMore || current.refreshInFlight ||
+      current.isInitialLoading || current.isRefreshing
+    ) return
     val category = current.category
     val nextPage = loadedPages + 1
-    val maxPages = FeedQueries.DISCOVER_MAX_LOADED_PAGES
-    if (nextPage > maxPages) {
-      _state.update { it.copy(hasMore = false) }
-      return
-    }
     val query = FeedQueries.discoverQuery(category)
     val sort = FeedQueries.discoverSort(category)
     val generation = pagesGeneration
@@ -259,7 +258,7 @@ class DiscoverViewModel(
           _state.update {
             it.copy(
               isLoadingMore = false,
-              hasMore = result.value.hasMore && nextPage < maxPages,
+              hasMore = result.value.hasMore,
               loadMoreError = null,
             )
           }
@@ -375,7 +374,7 @@ class DiscoverViewModel(
               offline = false,
               refreshError = null,
               error = null,
-              hasMore = result.value.hasMore && FeedQueries.DISCOVER_MAX_LOADED_PAGES > 1,
+              hasMore = result.value.hasMore,
               scrollToTopTick = it.scrollToTopTick + 1,
               // 仅用户主动下拉刷新才提示；自动刷新与错误态重试不打扰用户。
               refreshSucceeded = notifySuccess,
@@ -410,12 +409,17 @@ class DiscoverViewModel(
    * 开始订阅当前 tab 的 1..pages；切 tab / 刷新时递增 generation，旧页收集器的迟到发射会被丢弃。
    * 任何一页都还没发射时不会用不完整的页集合去替换界面，避免追加时短暂少页。
    */
-  private fun resetPageSubscriptions(category: DiscoverCategory, pages: Int) {
+  private fun resetPageSubscriptions(
+    category: DiscoverCategory,
+    pages: Int,
+    retainedPages: Map<Int, List<RepoCard>> = emptyMap(),
+  ) {
     pagesGeneration += 1
     val generation = pagesGeneration
     pageJobs.values.forEach { it.cancel() }
     pageJobs.clear()
     pageCards.clear()
+    pageCards.putAll(retainedPages)
     loadedPages = pages.coerceAtLeast(0)
     for (page in 1..loadedPages) startPageCollector(category, page, generation)
   }
@@ -428,6 +432,8 @@ class DiscoverViewModel(
       viewModelScope.launch {
         repository.observeFeed(query, sort, page).collect { cards ->
           if (generation != pagesGeneration || _state.value.category != category) return@collect
+          // Room 可淘汰旧磁盘页。已经展示的页保留在本次浏览中，刷新时重新建立页集合。
+          if (cards.isEmpty() && pageCards[page]?.isNotEmpty() == true) return@collect
           pageCards[page] = cards
           renderCardsIfReady()
         }
@@ -439,7 +445,7 @@ class DiscoverViewModel(
    * 等刷新成功裁回第 1 页或失败保留旧列表后再统一渲染。
    */
   private fun renderCardsIfReady() {
-    if (_state.value.refreshInFlight && loadedPages > 1) return
+    if (_state.value.refreshInFlight) return
     val pages = loadedPages
     if (pages <= 0) return
     for (page in 1..pages) {

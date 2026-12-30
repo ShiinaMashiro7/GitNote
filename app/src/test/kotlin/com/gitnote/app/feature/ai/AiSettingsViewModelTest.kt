@@ -53,7 +53,7 @@ class AiSettingsViewModelTest {
     var modelsResult: AppResult<List<String>> = AppResult.Success(emptyList())
     var fetchGate: CompletableDeferred<Unit>? = null
 
-    val saveCalls = mutableListOf<Triple<String, String, String>>()
+    val saveCalls = mutableListOf<Pair<String, String>>()
     val keyCalls = mutableListOf<String>()
     val fetchCalls = mutableListOf<Pair<String, String?>>()
     var removeCalls = 0
@@ -69,13 +69,12 @@ class AiSettingsViewModelTest {
     override suspend fun saveAiConfig(
       baseUrl: String,
       model: String,
-      targetLanguage: String,
     ): AppResult<Unit> {
-      saveCalls += Triple(baseUrl, model, targetLanguage)
+      saveCalls += baseUrl to model
       saveGate?.await()
       if (saveResult is AppResult.Success) {
         settings.value =
-          settings.value.copy(baseUrl = baseUrl, model = model, targetLanguage = targetLanguage)
+          settings.value.copy(baseUrl = baseUrl, model = model)
       }
       return saveResult
     }
@@ -121,7 +120,6 @@ class AiSettingsViewModelTest {
     assertTrue(state.loaded)
     assertEquals("https://api.example.com/v1", state.baseUrl)
     assertEquals("custom-model", state.model)
-    assertEquals("en", state.targetLanguage)
     assertTrue(state.keyConfigured)
     assertEquals("", state.apiKeyInput)
     assertTrue(state.canSubmit)
@@ -149,7 +147,6 @@ class AiSettingsViewModelTest {
     val state = vm.state.value
     assertEquals("https://my.example.com", state.baseUrl)
     assertEquals("my-model", state.model)
-    assertEquals("zh-CN", state.targetLanguage)
     assertFalse(state.keyConfigured)
   }
 
@@ -185,12 +182,11 @@ class AiSettingsViewModelTest {
 
     vm.onBaseUrlChange("  https://api.example.com/v1  ")
     vm.onModelChange("  deepseek-chat  ")
-    vm.onTargetLanguageChange("en")
     vm.save()
     advanceUntilIdle()
 
     assertEquals(
-      listOf(Triple("https://api.example.com/v1", "deepseek-chat", "en")),
+      listOf("https://api.example.com/v1" to "deepseek-chat"),
       repo.saveCalls,
     )
     assertTrue("未输入新 Key 时不得调用 setAiKey", repo.keyCalls.isEmpty())
@@ -333,18 +329,6 @@ class AiSettingsViewModelTest {
     assertTrue(state.keyConfigured)
     assertTrue(state.feedback is AiSettingsFeedback.Error)
     assertEquals(AiSettingsBusy.None, state.busy)
-  }
-
-  @Test
-  fun unsupportedTargetLanguageFallsBackToDefault() = runTest(dispatcher) {
-    val repo = FakeSettingsRepository(AppSettings(targetLanguage = "fr"))
-    val vm = loadedViewModel(repo)
-    assertEquals("zh-CN", vm.state.value.targetLanguage)
-
-    vm.onTargetLanguageChange("en")
-    assertEquals("en", vm.state.value.targetLanguage)
-    vm.onTargetLanguageChange("de")
-    assertEquals("zh-CN", vm.state.value.targetLanguage)
   }
 
   // ---- 获取模型 ----

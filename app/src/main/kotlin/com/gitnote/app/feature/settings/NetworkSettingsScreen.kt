@@ -1,13 +1,16 @@
 package com.gitnote.app.feature.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,7 +74,7 @@ internal fun NetworkSettingsScreen(
   onSave: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Column(modifier = modifier.fillMaxSize().background(GitNoteSurface)) {
+  Column(modifier = modifier.fillMaxSize().background(GitNoteSurface).imePadding()) {
     ScreenTopBar(
       title = stringResource(R.string.network_settings_title),
       onBack = onBack,
@@ -87,40 +90,8 @@ internal fun NetworkSettingsScreen(
             .weight(1f)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = 14.dp, bottom = 28.dp),
+            .padding(vertical = 16.dp),
       ) {
-        Text(
-          text = stringResource(R.string.network_settings_heading),
-          color = GitNoteInk,
-          fontSize = 20.sp,
-          lineHeight = 28.sp,
-          fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-          text = stringResource(R.string.network_settings_intro),
-          color = GitNoteMuted,
-          fontSize = 13.sp,
-          lineHeight = 21.sp,
-        )
-        Spacer(Modifier.height(16.dp))
-
-        if (state.saved) {
-          SettingsNoticeBanner(
-            text =
-              if (state.enabled) {
-                stringResource(R.string.network_settings_saved_enabled, state.host, state.port.toIntOrNull() ?: 0)
-              } else {
-                stringResource(R.string.network_settings_saved_disabled)
-              },
-          )
-          Spacer(Modifier.height(12.dp))
-        }
-        state.error?.let { error ->
-          SettingsErrorBanner(text = settingsErrorText(error))
-          Spacer(Modifier.height(12.dp))
-        }
-
         Row(
           modifier =
             Modifier
@@ -146,7 +117,10 @@ internal fun NetworkSettingsScreen(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-              text = stringResource(R.string.network_settings_enable_hint),
+              text = stringResource(
+                if (state.enabled) R.string.network_settings_enable_hint
+                else R.string.network_settings_system_hint,
+              ),
               color = GitNoteMuted,
               fontSize = 12.sp,
               lineHeight = 17.sp,
@@ -158,46 +132,53 @@ internal fun NetworkSettingsScreen(
             enabled = !state.saving,
           )
         }
-        Spacer(Modifier.height(14.dp))
-
-        val validation = state.error as? AppError.Validation
-        val hostInvalid =
-          validation != null &&
-            (validation.reason.contains("主机") || validation.reason.contains("IPv6"))
-        val portInvalid = validation != null && validation.reason.contains("端口")
-
-        OutlinedTextField(
-          value = state.host,
-          onValueChange = onHostChange,
-          modifier = Modifier.fillMaxWidth(),
-          enabled = !state.saving,
-          label = { Text(stringResource(R.string.network_settings_host_label)) },
-          placeholder = { Text(stringResource(R.string.network_settings_host_placeholder)) },
-          supportingText = {
-            Text(
-              text = stringResource(R.string.network_settings_host_support),
-              color = GitNoteMuted,
+        if (state.enabled) {
+          Spacer(Modifier.height(12.dp))
+          val validation = state.error as? AppError.Validation
+          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+              value = state.host,
+              onValueChange = onHostChange,
+              modifier = Modifier.weight(1f),
+              enabled = !state.saving,
+              label = { Text(stringResource(R.string.network_settings_host_label)) },
+              placeholder = { Text(stringResource(R.string.network_settings_host_placeholder)) },
+              isError = validation?.reason?.let { "主机" in it || "IPv6" in it } == true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+              singleLine = true,
+              shape = RoundedCornerShape(12.dp),
             )
-          },
-          isError = hostInvalid,
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-          singleLine = true,
-          shape = RoundedCornerShape(12.dp),
-        )
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-          value = state.port,
-          onValueChange = onPortChange,
-          modifier = Modifier.fillMaxWidth(),
-          enabled = !state.saving,
-          label = { Text(stringResource(R.string.network_settings_port_label)) },
-          placeholder = { Text(stringResource(R.string.network_settings_port_placeholder)) },
-          isError = portInvalid,
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-          singleLine = true,
-          shape = RoundedCornerShape(12.dp),
-        )
-        Spacer(Modifier.height(18.dp))
+            OutlinedTextField(
+              value = state.port,
+              onValueChange = onPortChange,
+              modifier = Modifier.width(96.dp),
+              enabled = !state.saving,
+              label = { Text(stringResource(R.string.network_settings_port_label)) },
+              placeholder = { Text(stringResource(R.string.network_settings_port_placeholder)) },
+              isError = validation?.reason?.contains("端口") == true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+              singleLine = true,
+              shape = RoundedCornerShape(12.dp),
+            )
+          }
+          Spacer(Modifier.height(8.dp))
+          Text(
+            text = stringResource(R.string.network_settings_note),
+            color = GitNoteMuted,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+          )
+        }
+        state.error?.let { error ->
+          Spacer(Modifier.height(12.dp))
+          SettingsErrorBanner(text = settingsErrorText(error))
+        }
+        if (state.saved) {
+          Spacer(Modifier.height(12.dp))
+          SettingsNoticeBanner(text = stringResource(R.string.network_settings_saved))
+        }
+      }
+      Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
         PrimaryButton(
           text =
             stringResource(
@@ -207,13 +188,6 @@ internal fun NetworkSettingsScreen(
           modifier = Modifier.fillMaxWidth(),
           enabled = !state.saving,
           loading = state.saving,
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-          text = stringResource(R.string.network_settings_note),
-          color = GitNoteMuted,
-          fontSize = 12.sp,
-          lineHeight = 19.sp,
         )
       }
     }

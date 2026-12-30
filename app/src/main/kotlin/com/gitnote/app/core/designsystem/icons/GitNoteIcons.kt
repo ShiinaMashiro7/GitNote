@@ -102,6 +102,16 @@ object GitNoteIcons {
     strokeIcon("Search", "M18.3 10.5a7.9 7.9 0 1 1-15.8 0 7.9 7.9 0 0 1 15.8 0 M16.4 16.4l5 5")
   }
 
+  /** 频道菜单。 */
+  val Menu: ImageVector by lazy {
+    strokeIcon("Menu", "M4 6h16 M4 12h12 M4 18h8")
+  }
+
+  /** 添加。 */
+  val Add: ImageVector by lazy {
+    strokeIcon("Add", "M12 5v14 M5 12h14")
+  }
+
   /** 返回（左箭头）。 */
   val Back: ImageVector by lazy {
     strokeIcon("Back", "m15.6 4-8 8 8 8")

@@ -57,10 +57,10 @@ class AuthorViewModel(
       when (val result = repository.fetchAuthor(login)) {
         is AppResult.Success ->
           _uiState.update {
-            it.copy(author = result.value, profileLoading = false, profileFailed = false)
+            it.copy(author = result.value, profileLoading = false, profileFailed = false, profileError = null)
           }
         is AppResult.Failure ->
-          _uiState.update { it.copy(profileLoading = false, profileFailed = true) }
+          _uiState.update { it.copy(profileLoading = false, profileFailed = true, profileError = result.error) }
       }
     }
   }
@@ -152,7 +152,7 @@ class AuthorViewModel(
 
   fun retryProfile() {
     if (_uiState.value.profileLoading) return
-    _uiState.update { it.copy(profileLoading = true, profileFailed = false) }
+    _uiState.update { it.copy(profileLoading = true, profileFailed = false, profileError = null) }
     fetchProfile()
   }
 

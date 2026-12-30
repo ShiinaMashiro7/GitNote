@@ -3,6 +3,7 @@ package com.gitnote.app.preferences
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.IOException
 
@@ -51,30 +53,43 @@ class DataStoreSettingsStore(
     .map { prefs -> prefs.toAppSettings() }
     .distinctUntilChanged()
 
-  private fun Preferences.toAppSettings(): AppSettings = AppSettings(
-    onboardingCompleted = this[KEY_ONBOARDING_COMPLETED] ?: false,
-    recordHistory = this[KEY_RECORD_HISTORY] ?: true,
-    baseUrl = this[KEY_BASE_URL]?.takeIf { it.isNotBlank() } ?: AppSettings.DEFAULT_BASE_URL,
-    model = this[KEY_MODEL]?.takeIf { it.isNotBlank() } ?: AppSettings.DEFAULT_MODEL,
-    keyConfigured = false, // 上层与 SecretStore.has(AI_API_KEY) 合并
-    targetLanguage = this[KEY_TARGET_LANGUAGE]?.takeIf { it.isNotBlank() }
-      ?: SettingsStore.DEFAULT_TARGET_LANGUAGE,
-    recentSearches = decodeSearches(this[KEY_RECENT_SEARCHES]),
-    aiTotalTokens = this[KEY_AI_TOTAL_TOKENS] ?: 0L,
-    aiTotalCostMicros = this[KEY_AI_TOTAL_COST_MICROS] ?: 0L,
-    aiCostReported = this[KEY_AI_COST_REPORTED] ?: false,
-    debugLoggingEnabled = this[KEY_DEBUG_LOGGING_ENABLED] ?: false,
-    translationEngine = TranslationEngine.fromStorage(this[KEY_TRANSLATION_ENGINE]),
-    networkProxyEnabled = this[KEY_NETWORK_PROXY_ENABLED] ?: false,
-    networkProxyHost = this[KEY_NETWORK_PROXY_HOST] ?: "",
-    networkProxyPort = this[KEY_NETWORK_PROXY_PORT] ?: 0,
-    translateRepoDescriptions = this[KEY_TRANSLATE_REPO_DESCRIPTIONS] ?: false,
-    selectedInterests = decodeInterests(this[KEY_SELECTED_INTERESTS]),
-    homeChannels = decodeHomeChannels(this[KEY_HOME_CHANNELS]),
-  )
+  private fun Preferences.toAppSettings(): AppSettings {
+    val tags = decodeCustomTags(this[KEY_CUSTOM_TAGS])
+    return AppSettings(
+      onboardingCompleted = this[KEY_ONBOARDING_COMPLETED] ?: false,
+      recordHistory = this[KEY_RECORD_HISTORY] ?: true,
+      baseUrl = this[KEY_BASE_URL]?.takeIf { it.isNotBlank() } ?: AppSettings.DEFAULT_BASE_URL,
+      model = this[KEY_MODEL]?.takeIf { it.isNotBlank() } ?: AppSettings.DEFAULT_MODEL,
+      keyConfigured = false,
+      targetLanguage = this[KEY_TARGET_LANGUAGE]?.takeIf { it.isNotBlank() }
+        ?: SettingsStore.DEFAULT_TARGET_LANGUAGE,
+      recentSearches = decodeSearches(this[KEY_RECENT_SEARCHES]),
+      aiTotalTokens = this[KEY_AI_TOTAL_TOKENS] ?: 0L,
+      aiTotalCostMicros = this[KEY_AI_TOTAL_COST_MICROS] ?: 0L,
+      aiCostReported = this[KEY_AI_COST_REPORTED] ?: false,
+      debugLoggingEnabled = this[KEY_DEBUG_LOGGING_ENABLED] ?: false,
+      translationEngine = TranslationEngine.fromStorage(this[KEY_TRANSLATION_ENGINE]),
+      networkProxyEnabled = this[KEY_NETWORK_PROXY_ENABLED] ?: false,
+      networkProxyHost = this[KEY_NETWORK_PROXY_HOST] ?: "",
+      networkProxyPort = this[KEY_NETWORK_PROXY_PORT] ?: 0,
+      translateRepoDescriptions = this[KEY_TRANSLATE_REPO_DESCRIPTIONS] ?: false,
+      selectedInterests = decodeCategories(this[KEY_SELECTED_INTERESTS], tags, emptyList())
+        .take(FeedQueries.MAX_PREFERRED_INTERESTS),
+      homeChannels = decodeCategories(this[KEY_HOME_CHANNELS], tags, FeedQueries.DEFAULT_HOME_CHANNELS),
+      customTags = tags,
+    )
+  }
 
   override suspend fun setOnboardingCompleted(completed: Boolean) {
     dataStore.edit { prefs -> prefs[KEY_ONBOARDING_COMPLETED] = completed }
+  }
+
+  override suspend fun completeOnboarding(interests: List<DiscoverCategory>, recordHistory: Boolean) {
+    dataStore.edit { prefs ->
+      prefs.writeSelectedInterests(interests)
+      prefs[KEY_RECORD_HISTORY] = recordHistory
+      prefs[KEY_ONBOARDING_COMPLETED] = true
+    }
   }
 
   override suspend fun setRecordHistory(enabled: Boolean) {
@@ -101,11 +116,10 @@ class DataStoreSettingsStore(
     dataStore.edit { prefs -> prefs[KEY_TRANSLATE_REPO_DESCRIPTIONS] = enabled }
   }
 
-  override suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String) {
+  override suspend fun saveAiConfig(baseUrl: String, model: String) {
     dataStore.edit { prefs ->
       prefs[KEY_BASE_URL] = CacheKeys.canonicalBaseUrl(baseUrl)
       prefs[KEY_MODEL] = model.trim()
-      prefs[KEY_TARGET_LANGUAGE] = targetLanguage.trim()
     }
   }
 
@@ -173,18 +187,20 @@ class DataStoreSettingsStore(
     settings.map { it.selectedInterests }.distinctUntilChanged()
 
   override suspend fun setSelectedInterests(categories: List<DiscoverCategory>) {
+    dataStore.edit { it.writeSelectedInterests(categories) }
+  }
+
+  private fun MutablePreferences.writeSelectedInterests(categories: List<DiscoverCategory>) {
     val normalized =
       categories
         .filter { it != DiscoverCategory.FOR_YOU }
         .distinct()
         .take(FeedQueries.MAX_PREFERRED_INTERESTS)
-    dataStore.edit { prefs ->
-      if (normalized.isEmpty()) {
-        prefs.remove(KEY_SELECTED_INTERESTS)
-      } else {
-        prefs[KEY_SELECTED_INTERESTS] =
-          json.encodeToString(ListSerializer(String.serializer()), normalized.map { it.key })
-      }
+    if (normalized.isEmpty()) {
+      remove(KEY_SELECTED_INTERESTS)
+    } else {
+      this[KEY_SELECTED_INTERESTS] =
+        json.encodeToString(ListSerializer(String.serializer()), normalized.map { it.key })
     }
   }
 
@@ -196,12 +212,26 @@ class DataStoreSettingsStore(
       channels
         .filter { it != DiscoverCategory.FOR_YOU }
         .distinct()
-        .take(FeedQueries.MAX_HOME_CHANNELS)
     dataStore.edit { prefs ->
       // 显式保存空数组（[]）表示“只保留推荐”；与缺少键时的默认频道区分开。
       prefs[KEY_HOME_CHANNELS] =
         json.encodeToString(ListSerializer(String.serializer()), normalized.map { it.key })
     }
+  }
+
+  override suspend fun addCustomTag(tag: DiscoverCategory): Boolean {
+    val storedTag = StoredTag(tag.customLabel ?: return false, tag.topic ?: return false)
+    if (DiscoverCategory.custom(storedTag.label, storedTag.topic) != tag) return false
+    if (DiscoverCategory.entries.any { it.topic == storedTag.topic }) return false
+    var added = false
+    dataStore.edit { prefs ->
+      val tags = decodeCustomTags(prefs[KEY_CUSTOM_TAGS])
+      if (tags.any { it.key == tag.key }) return@edit
+      val records = tags.map { StoredTag(checkNotNull(it.customLabel), checkNotNull(it.topic)) }
+      prefs[KEY_CUSTOM_TAGS] = json.encodeToString(ListSerializer(StoredTag.serializer()), records + storedTag)
+      added = true
+    }
+    return added
   }
 
   override suspend fun recordAiUsage(tokens: Long, costMicros: Long?) {
@@ -230,35 +260,31 @@ class DataStoreSettingsStore(
   private fun encodeSearches(searches: List<String>): String =
     json.encodeToString(ListSerializer(String.serializer()), searches)
 
-  /** 只认当前已知的 6 个内置类型 key；未知/损坏内容忽略，保证旧版本数据不会让推荐崩掉。 */
-  private fun decodeInterests(raw: String?): List<DiscoverCategory> {
-    if (raw.isNullOrBlank()) return emptyList()
+  private fun decodeCategories(
+    raw: String?,
+    customTags: List<DiscoverCategory>,
+    default: List<DiscoverCategory>,
+  ): List<DiscoverCategory> {
+    if (raw.isNullOrBlank()) return default
     val keys =
       runCatching { json.decodeFromString(ListSerializer(String.serializer()), raw) }
-        .getOrDefault(emptyList())
+        .getOrElse { return default }
     return keys
-      .mapNotNull { key ->
-        DiscoverCategory.entries.firstOrNull { it != DiscoverCategory.FOR_YOU && it.key == key }
-      }
+      .mapNotNull { FeedQueries.discoverCategoryByKey(it, customTags) }
+      .filter { it != DiscoverCategory.FOR_YOU }
       .distinct()
-      .take(FeedQueries.MAX_PREFERRED_INTERESTS)
   }
 
-  /**
-   * 主页频道是有序数组；缺少键或内容损坏时回退默认频道，而显式保存的 [] 必须保持为空
-   * （主页只显示“推荐”），所以这里不能用“空列表就回退默认”的逻辑。
-   */
-  private fun decodeHomeChannels(raw: String?): List<DiscoverCategory> {
-    if (raw.isNullOrBlank()) return FeedQueries.DEFAULT_HOME_CHANNELS
-    val keys =
-      runCatching { json.decodeFromString(ListSerializer(String.serializer()), raw) }
-        .getOrDefault(emptyList())
-    return keys
-      .mapNotNull { key ->
-        DiscoverCategory.entries.firstOrNull { it != DiscoverCategory.FOR_YOU && it.key == key }
-      }
-      .distinct()
-      .take(FeedQueries.MAX_HOME_CHANNELS)
+  @Serializable
+  private data class StoredTag(val label: String, val topic: String)
+
+  private fun decodeCustomTags(raw: String?): List<DiscoverCategory> {
+    if (raw == null) return emptyList()
+    return runCatching { json.decodeFromString(ListSerializer(StoredTag.serializer()), raw) }
+      .getOrDefault(emptyList())
+      .mapNotNull { DiscoverCategory.custom(it.label, it.topic) }
+      .filter { tag -> DiscoverCategory.entries.none { it.topic == tag.topic } }
+      .distinctBy { it.key }
   }
 
   private fun decodeDismissed(raw: String?): List<Long> {
@@ -285,6 +311,7 @@ class DataStoreSettingsStore(
     private val KEY_DISMISSED_RECOMMENDATIONS = stringPreferencesKey("dismissed_recommendations_json")
     private val KEY_SELECTED_INTERESTS = stringPreferencesKey("selected_interests_json")
     private val KEY_HOME_CHANNELS = stringPreferencesKey("home_channels_json")
+    private val KEY_CUSTOM_TAGS = stringPreferencesKey("custom_discover_tags_json")
     private const val MAX_DISMISSED_RECOMMENDATIONS: Int = 500
     private val KEY_AI_TOTAL_TOKENS = longPreferencesKey("ai_total_tokens")
     private val KEY_AI_TOTAL_COST_MICROS = longPreferencesKey("ai_total_cost_micros")

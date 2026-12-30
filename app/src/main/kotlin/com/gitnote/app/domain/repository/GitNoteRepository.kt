@@ -1,5 +1,6 @@
 package com.gitnote.app.domain.repository
 
+import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.common.DiscoverCategory
 import com.gitnote.app.core.common.FeedQueries
@@ -121,8 +122,16 @@ interface GitNoteRepository {
   /** 观察主页顶部频道数组（有序、不含“推荐”）；只影响主页 tab，不影响推荐算法。 */
   fun observeHomeChannels(): Flow<List<DiscoverCategory>> = flowOf(FeedQueries.DEFAULT_HOME_CHANNELS)
 
-  /** 保存主页频道数组（有序、最多 4 个、不含“推荐”）；不改写“喜好”配置。 */
+  /** 保存主页频道数组及其顺序，“推荐”固定显示。 */
   suspend fun setHomeChannels(channels: List<DiscoverCategory>): AppResult<Unit> = AppResult.Success(Unit)
+
+  fun observeCustomTags(): Flow<List<DiscoverCategory>> = flowOf(emptyList())
+
+  suspend fun addCustomTag(tag: DiscoverCategory): AppResult<Unit> =
+    AppResult.Failure(AppError.Validation("无法添加标签"))
+
+  suspend fun translateDiscoverTag(label: String): AppResult<String> =
+    AppResult.Failure(AppError.NotConfigured)
 
   suspend fun removeHistory(repoId: Long)
 
@@ -132,6 +141,9 @@ interface GitNoteRepository {
   fun observeSettings(): Flow<AppSettings>
 
   suspend fun setOnboardingCompleted(completed: Boolean)
+
+  suspend fun completeOnboarding(interests: List<DiscoverCategory>, recordHistory: Boolean): AppResult<Unit> =
+    AppResult.Failure(AppError.NotConfigured)
 
   suspend fun setRecordHistory(enabled: Boolean)
 
@@ -185,7 +197,7 @@ interface GitNoteRepository {
   suspend fun refreshUpdates(force: Boolean = false): AppResult<Int>
 
   // ---- AI ----
-  suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String): AppResult<Unit>
+  suspend fun saveAiConfig(baseUrl: String, model: String): AppResult<Unit>
 
   suspend fun setAiKey(apiKey: String): AppResult<Unit>
 

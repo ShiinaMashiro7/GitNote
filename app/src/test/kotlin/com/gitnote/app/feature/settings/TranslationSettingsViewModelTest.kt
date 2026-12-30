@@ -80,7 +80,7 @@ class TranslationSettingsViewModelTest {
 
   @Test
   fun `selecting engine persists immediately and shows feedback`() = runTest(dispatcher) {
-    val repo = FakeTranslationRepository()
+    val repo = FakeTranslationRepository(AppSettings(keyConfigured = true))
     val vm = TranslationSettingsViewModel(repo)
     advanceUntilIdle()
 
@@ -102,7 +102,9 @@ class TranslationSettingsViewModelTest {
 
   @Test
   fun `engine failure keeps previous engine and surfaces error`() = runTest(dispatcher) {
-    val repo = FakeTranslationRepository().apply { engineError = AppError.Offline }
+    val repo = FakeTranslationRepository(AppSettings(keyConfigured = true)).apply {
+      engineError = AppError.Offline
+    }
     val vm = TranslationSettingsViewModel(repo)
     advanceUntilIdle()
 
@@ -119,7 +121,7 @@ class TranslationSettingsViewModelTest {
 
   @Test
   fun `target language selection persists and invalid language is rejected locally`() = runTest(dispatcher) {
-    val repo = FakeTranslationRepository()
+    val repo = FakeTranslationRepository().apply { packs.value = setOf("zh-CN") }
     val vm = TranslationSettingsViewModel(repo)
     advanceUntilIdle()
 
@@ -143,6 +145,7 @@ class TranslationSettingsViewModelTest {
   fun `target language repository failure keeps previous target`() = runTest(dispatcher) {
     val repo =
       FakeTranslationRepository().apply {
+        packs.value = setOf("zh-CN")
         targetResult = AppResult.Failure(AppError.Validation("保存失败"))
       }
     val vm = TranslationSettingsViewModel(repo)
@@ -154,6 +157,34 @@ class TranslationSettingsViewModelTest {
     assertEquals("zh-CN", vm.state.value.targetLanguage)
     assertEquals("zh-CN", repo.settings.value.targetLanguage)
     assertEquals("保存失败", (vm.state.value.error as AppError.Validation).reason)
+  }
+
+  @Test
+  fun `missing dependencies block translation settings until the language pack is downloaded`() = runTest(dispatcher) {
+    val repo = FakeTranslationRepository()
+    val vm = TranslationSettingsViewModel(repo)
+    advanceUntilIdle()
+
+    assertFalse(vm.state.value.engineAvailable)
+    assertFalse(vm.state.value.canUseEngine(TranslationEngine.AI))
+    vm.selectEngine(TranslationEngine.AI)
+    vm.selectTargetLanguage("en")
+    vm.setTranslateDescriptions(true)
+    advanceUntilIdle()
+
+    assertTrue(repo.engineCalls.isEmpty())
+    assertTrue(repo.targetCalls.isEmpty())
+    assertTrue(repo.translateDescriptionsCalls.isEmpty())
+
+    vm.downloadLanguagePack("zh-CN")
+    advanceUntilIdle()
+    assertTrue(vm.state.value.engineAvailable)
+    vm.selectTargetLanguage("en")
+    vm.setTranslateDescriptions(true)
+    advanceUntilIdle()
+
+    assertEquals(listOf("en"), repo.targetCalls)
+    assertEquals(listOf(true), repo.translateDescriptionsCalls)
   }
 
   @Test
@@ -217,7 +248,7 @@ class TranslationSettingsViewModelTest {
   @Test
   fun `busy language pack download blocks engine switch until completion`() = runTest(dispatcher) {
     val gate = CompletableDeferred<Unit>()
-    val repo = FakeTranslationRepository().apply { downloadGate = gate }
+    val repo = FakeTranslationRepository(AppSettings(keyConfigured = true)).apply { downloadGate = gate }
     val vm = TranslationSettingsViewModel(repo)
     advanceUntilIdle()
 
@@ -258,7 +289,9 @@ class TranslationSettingsViewModelTest {
 
   @Test
   fun `translate descriptions toggle persists and feedback reflects state`() = runTest(dispatcher) {
-    val repo = FakeTranslationRepository(AppSettings(translateRepoDescriptions = true))
+    val repo = FakeTranslationRepository(AppSettings(translateRepoDescriptions = true)).apply {
+      packs.value = setOf("zh-CN")
+    }
     val vm = TranslationSettingsViewModel(repo)
     advanceUntilIdle()
     assertTrue(vm.state.value.translateDescriptions)
@@ -281,7 +314,10 @@ class TranslationSettingsViewModelTest {
 
   @Test
   fun `translate descriptions failure keeps previous state and surfaces error`() = runTest(dispatcher) {
-    val repo = FakeTranslationRepository().apply { translateDescriptionsError = AppError.Offline }
+    val repo = FakeTranslationRepository().apply {
+      packs.value = setOf("zh-CN")
+      translateDescriptionsError = AppError.Offline
+    }
     val vm = TranslationSettingsViewModel(repo)
     advanceUntilIdle()
 

@@ -1,5 +1,6 @@
 package com.gitnote.app.feature.discover
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -7,6 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -34,6 +37,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -42,26 +46,36 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
+import com.gitnote.app.core.common.AppResult
 import com.gitnote.app.core.common.DiscoverCategory
 import com.gitnote.app.core.common.FeedQueries
 import com.gitnote.app.core.model.RepoCard
@@ -72,8 +86,6 @@ import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
 import com.gitnote.app.core.designsystem.components.GitNoteSnackbarHost
 import com.gitnote.app.core.designsystem.components.discoverCategoryLabel
-import com.gitnote.app.core.designsystem.components.PillTab
-import com.gitnote.app.core.designsystem.components.PillTabStyle
 import com.gitnote.app.core.designsystem.components.PrefetchImagesEffect
 import com.gitnote.app.core.designsystem.components.RepoCardView
 import com.gitnote.app.core.designsystem.icons.GitNoteIcons
@@ -82,12 +94,12 @@ import com.gitnote.app.core.designsystem.theme.GitNoteFeedBackground
 import com.gitnote.app.core.designsystem.theme.GitNoteInk
 import com.gitnote.app.core.designsystem.theme.GitNoteLine
 import com.gitnote.app.core.designsystem.theme.GitNoteMuted
-import com.gitnote.app.core.designsystem.theme.GitNoteSoft
 import com.gitnote.app.core.designsystem.theme.GitNoteRed
 import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 import com.gitnote.app.feature.feed.FeedRefreshErrorBanner
 import com.gitnote.app.feature.feed.feedErrorText
 import com.gitnote.app.feature.feed.feedLoadMoreErrorText
+import kotlinx.coroutines.launch
 
 /**
  * 发现页纯 UI：顶部分类 tabs + 搜索图标，内容为双列瀑布流卡片。
@@ -97,6 +109,9 @@ import com.gitnote.app.feature.feed.feedLoadMoreErrorText
 @Composable
 internal fun DiscoverScreen(
   state: DiscoverUiState,
+  customTags: List<DiscoverCategory>,
+  onAddCustomTag: suspend (DiscoverCategory) -> AppResult<Unit>,
+  onTranslateTag: suspend (String) -> AppResult<String>,
   onCategoryClick: (DiscoverCategory) -> Unit,
   onSearchClick: () -> Unit,
   onRefresh: () -> Unit,
@@ -115,6 +130,7 @@ internal fun DiscoverScreen(
   modifier: Modifier = Modifier,
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
+  val gridSavedState = rememberSaveableStateHolder()
   var showChannelDialog by remember { mutableStateOf(false) }
   var dismissCandidate by remember { mutableStateOf<RepoCard?>(null) }
   val bookmarkFailedText = stringResource(R.string.feed_bookmark_failed)
@@ -209,7 +225,8 @@ internal fun DiscoverScreen(
           else -> {
             Column(modifier = Modifier.fillMaxSize()) {
               FeedRefreshErrorBanner(error = state.refreshError, onRetry = onRetry)
-              DiscoverGrid(
+              gridSavedState.SaveableStateProvider(state.category.key) {
+                DiscoverGrid(
                 state = state,
                 onRepoClick = onRepoClick,
                 onAuthorClick = onAuthorClick,
@@ -218,7 +235,8 @@ internal fun DiscoverScreen(
                 onCardLongPress = { card -> dismissCandidate = card },
                 onLoadMore = onLoadMore,
                 onRetryLoadMore = onRetryLoadMore,
-              )
+                )
+              }
             }
           }
         }
@@ -232,12 +250,13 @@ internal fun DiscoverScreen(
   if (showChannelDialog) {
     CategoryPickerDialog(
       title = stringResource(R.string.feed_channels_dialog_title),
-      description = stringResource(R.string.feed_channels_dialog_description, FeedQueries.MAX_HOME_CHANNELS),
       selected = state.homeChannels,
-      maxSelections = FeedQueries.MAX_HOME_CHANNELS,
+      customTags = customTags,
+      onAddCustomTag = onAddCustomTag,
+      onTranslateTag = onTranslateTag,
+      showPinnedRecommendation = true,
       resetLabel = stringResource(R.string.feed_channels_reset),
       resetSelection = FeedQueries.DEFAULT_HOME_CHANNELS,
-      emptySelectionLabel = stringResource(R.string.feed_channels_empty),
       onDismiss = { showChannelDialog = false },
       onSave = { channels ->
         showChannelDialog = false
@@ -313,67 +332,59 @@ private fun DiscoverTopBar(
 ) {
   val visibleTabs = remember(homeChannels) { listOf(DiscoverCategory.FOR_YOU) + homeChannels }
   Row(
-    modifier = Modifier.fillMaxWidth().background(GitNoteSurface).heightIn(min = 52.dp),
+    modifier = Modifier.fillMaxWidth().background(GitNoteSurface).heightIn(min = 52.dp).padding(end = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     LazyRow(
       modifier = Modifier.weight(1f),
-      contentPadding = PaddingValues(start = 9.dp, end = 2.dp),
+      contentPadding = PaddingValues(start = 9.dp),
       horizontalArrangement = Arrangement.spacedBy(7.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      items(visibleTabs, key = { it.name }) { category ->
-        PillTab(
-          text = discoverCategoryLabel(category),
-          selected = category == selected,
-          onClick = { onCategoryClick(category) },
-          style = PillTabStyle.UNDERLINE,
+      items(visibleTabs, key = { it.key }) { category ->
+        val active = category == selected
+        Box(
+          modifier = Modifier.heightIn(min = 52.dp).selectable(
+            selected = active,
+            interactionSource = null,
+            indication = null,
+            role = Role.Tab,
+            onClick = { onCategoryClick(category) },
+          ).padding(horizontal = 4.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            discoverCategoryLabel(category),
+            color = if (active) GitNoteRed else GitNoteMuted,
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+          )
+          if (active) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
+              .size(width = 18.dp, height = 2.dp).background(GitNoteRed, RoundedCornerShape(2.dp)))
+          }
+        }
+      }
+      item(key = "edit_channels") {
+        GitNoteIconButton(
+          icon = GitNoteIcons.Menu,
+          contentDescription = stringResource(R.string.feed_channels_dialog_title),
+          onClick = onEditChannels,
+          iconSize = 21.dp,
         )
       }
-      // “编辑”永远排在频道数组的最后方，用户滑到 tab 栏末尾即可看到并点击。
-      item(key = "edit_channels") { ChannelEditItem(onClick = onEditChannels) }
     }
     GitNoteIconButton(
       icon = GitNoteIcons.Search,
       contentDescription = stringResource(R.string.feed_action_search),
       onClick = onSearchClick,
       tint = GitNoteInk,
-      buttonSize = 40.dp,
-      modifier = Modifier.padding(end = 2.dp),
+      iconSize = 21.dp,
     )
   }
 }
-
-/** tab 栏末尾的“编辑”入口：打开主页频道编辑器，与 tab 一起横向滚动。 */
-@Composable
-private fun ChannelEditItem(onClick: () -> Unit) {
-  Row(
-    modifier =
-      Modifier
-        .heightIn(min = 34.dp)
-        .clip(RoundedCornerShape(18.dp))
-        .background(GitNoteSoft)
-        .clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 10.dp, vertical = 7.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.Center,
-  ) {
-    Text(
-      text = stringResource(R.string.feed_channels_edit),
-      color = GitNoteRed,
-      fontSize = 13.5.sp,
-      lineHeight = 18.sp,
-      fontWeight = FontWeight.SemiBold,
-      maxLines = 1,
-    )
-  }
-}
-
-/** 触底加载锁观察到的滚动状态：是否正处于拖动/惯性滑动，以及是否接近列表底部。 */
-private data class ScrollSample(
-  val scrolling: Boolean,
-  val nearBottom: Boolean,
-)
 
 @Composable
 private fun DiscoverGrid(
@@ -389,41 +400,61 @@ private fun DiscoverGrid(
   val gridState = rememberLazyStaggeredGridState()
   val latestState by rememberUpdatedState(state)
   val latestOnLoadMore by rememberUpdatedState(onLoadMore)
-  LaunchedEffect(gridState, state.category, state.scrollToTopTick) {
-    // 只在进入新频道或刷新成功后回到顶部；加载更多不递增 tick，不会把列表滚回顶部。
-    gridState.scrollToItem(0)
-    val loadGate = LoadMoreGate()
-    snapshotFlow {
-      val layout = gridState.layoutInfo
-      val lastVisible = layout.visibleItemsInfo.maxOfOrNull { it.index } ?: -1
-      val total = layout.totalItemsCount
-      ScrollSample(
-        scrolling = gridState.isScrollInProgress,
-        nearBottom = total > 0 && lastVisible >= total - 2,
-      )
-    }.collect { sample ->
-      if (loadGate.onSample(sample.scrolling, sample.nearBottom)) {
+  var handledTopTick by rememberSaveable { mutableLongStateOf(state.scrollToTopTick) }
+  val loadGate = remember(gridState) { LoadMoreGate() }
+  LaunchedEffect(state.scrollToTopTick) {
+    if (handledTopTick != state.scrollToTopTick) {
+      handledTopTick = state.scrollToTopTick
+      loadGate.onGestureFinished()
+      gridState.scrollToItem(0)
+    }
+  }
+  LaunchedEffect(gridState) {
+    gridState.interactionSource.interactions.collect { interaction ->
+      when (interaction) {
+        is DragInteraction.Start -> loadGate.onDragStarted()
+        is DragInteraction.Cancel -> loadGate.onGestureFinished()
+      }
+    }
+  }
+  val scrollConnection = remember(gridState, loadGate) {
+    object : NestedScrollConnection {
+      override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        val forward = consumed.y + available.y < 0
+        if (!loadGate.consume(forward, atBottom = !gridState.canScrollForward)) return Offset.Zero
         val current = latestState
         if (
           current.hasMore &&
             !current.isLoadingMore &&
             !current.isInitialLoading &&
             !current.isRefreshing &&
-            !current.refreshInFlight
+            !current.refreshInFlight &&
+            current.loadMoreError == null
         ) {
           latestOnLoadMore()
         }
+        return Offset.Zero
+      }
+
+      override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        loadGate.onGestureFinished()
+        return Velocity.Zero
       }
     }
   }
-  LazyVerticalStaggeredGrid(
+  val scope = rememberCoroutineScope()
+  val showBackToTop by remember(gridState) {
+    derivedStateOf { gridState.firstVisibleItemIndex >= 4 }
+  }
+  Box(Modifier.fillMaxSize()) {
+    LazyVerticalStaggeredGrid(
     columns = StaggeredGridCells.Fixed(2),
-    modifier = Modifier.fillMaxSize(),
+    modifier = Modifier.fillMaxSize().nestedScroll(scrollConnection),
     state = gridState,
     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalItemSpacing = 9.dp,
-  ) {
+    ) {
     itemsIndexed(items = state.cards, key = { _, card -> card.repo.id }) { _, card ->
       RepoCardView(
         card = card,
@@ -444,6 +475,23 @@ private fun DiscoverGrid(
         onLoadMore = onLoadMore,
         onRetryLoadMore = onRetryLoadMore,
       )
+    }
+    }
+    AnimatedVisibility(
+      visible = showBackToTop,
+      modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 62.dp),
+    ) {
+      Surface(shape = RoundedCornerShape(24.dp), color = GitNoteSurface, shadowElevation = 4.dp) {
+        GitNoteIconButton(
+          icon = GitNoteIcons.ArrowUp,
+          contentDescription = stringResource(R.string.feed_back_to_top),
+          onClick = {
+            loadGate.onGestureFinished()
+            scope.launch { gridState.scrollToItem(0) }
+          },
+          iconSize = 19.dp,
+        )
+      }
     }
   }
 }

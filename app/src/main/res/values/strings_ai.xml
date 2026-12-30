@@ -58,7 +58,7 @@
     <string name="ai_error_unknown">发生未知错误，请稍后重试。</string>
 
     <!-- AI 设置 -->
-    <string name="ai_settings_title">AI 设置</string>
+    <string name="ai_settings_title">AI 服务</string>
     <string name="ai_settings_heading">连接自己的模型</string>
     <string name="ai_settings_intro">仅在你点击“生成速览”或翻译时才会处理 README。API Key 由 Android Keystore 加密保存在本机，请求直接发送到你配置的服务商。</string>
     <string name="ai_settings_base_url_label">Base URL</string>
@@ -86,7 +86,7 @@
     <string name="ai_settings_key_placeholder_replace">输入新 Key 可替换已保存的 Key</string>
     <string name="ai_settings_key_support_saved">已保存。输入新 Key 可替换；已保存的 Key 不会显示，也不会被读回。</string>
     <string name="ai_settings_key_support_empty">尚未配置。Key 仅保存在本机，不会显示或记录在日志中。</string>
-    <string name="ai_settings_key_saved_badge">已保存，输入新 Key 可替换</string>
+    <string name="ai_settings_key_saved_badge">API Key 已保存</string>
     <string name="ai_settings_key_masked">••••••••</string>
     <string name="ai_settings_key_show">显示</string>
     <string name="ai_settings_key_hide">隐藏</string>

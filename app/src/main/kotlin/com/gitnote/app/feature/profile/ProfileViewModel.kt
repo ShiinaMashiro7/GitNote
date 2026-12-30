@@ -50,7 +50,7 @@ sealed interface ProfileNotice {
 /**
  * “我的”页不可变状态。
  *
- * [savedCount]/[historyCount]/[hiddenCount]/[starCount]/[settings] 来自仓库 Flow，
+ * [savedCount]/[historyCount]/[hiddenCount]/[settings] 来自仓库 Flow，
  * [cacheStats] 由 [ProfileViewModel.refreshStats] 主动读取，[aiCacheCount] 即 AI 缓存数。
  */
 data class ProfileUiState(
@@ -58,7 +58,6 @@ data class ProfileUiState(
   val savedCount: Int = 0,
   val historyCount: Int = 0,
   val hiddenCount: Int = 0,
-  val starCount: Int = 0,
   val settings: AppSettings = AppSettings(),
   val cacheStats: CacheStats? = null,
   val statsLoading: Boolean = false,
@@ -78,7 +77,7 @@ data class ProfileUiState(
 /**
  * “我的”页状态持有者。
  *
- * - 合并观察账号、本地收藏、历史、设置、隐藏项目、GitHub Star，以及主动读取的 [CacheStats]。
+ * - 合并观察账号、本地收藏、历史、设置、隐藏项目，以及主动读取的 [CacheStats]。
  * - 清理缓存、清除个人数据、清除演示数据均先进入 [ProfileUiState.pendingConfirmation]，
  *   只有 [confirmConfirmation] 才真正调用仓库；[cancelConfirmation] 不产生副作用。
  * - 每个写操作结束后重新读取 [GitNoteRepository.cacheStats]，并在 [ProfileUiState.notice] 展示结果/错误。
@@ -104,13 +103,11 @@ class ProfileViewModel(
         repository.observeHistory(),
         repository.observeSettings(),
         repository.observeHiddenRepos(),
-        repository.observeStarRepos(),
-      ) { saved, history, settings, hidden, starred ->
+      ) { saved, history, settings, hidden ->
         ProfileCounts(
           savedCount = saved.size,
           historyCount = history.size,
           hiddenCount = hidden.size,
-          starCount = starred.size,
           settings = settings,
         )
       }.collect { counts ->
@@ -119,7 +116,6 @@ class ProfileViewModel(
             savedCount = counts.savedCount,
             historyCount = counts.historyCount,
             hiddenCount = counts.hiddenCount,
-            starCount = counts.starCount,
             settings = counts.settings,
           )
         }
@@ -341,7 +337,6 @@ class ProfileViewModel(
     val savedCount: Int,
     val historyCount: Int,
     val hiddenCount: Int,
-    val starCount: Int,
     val settings: AppSettings,
   )
 

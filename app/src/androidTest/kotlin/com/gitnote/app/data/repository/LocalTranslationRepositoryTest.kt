@@ -121,6 +121,22 @@ class LocalTranslationRepositoryTest {
   }
 
   @Test
+  fun tagTranslation_usesEnglishAndFormatsAnEditableTopic(): Unit = runBlocking {
+    val repository = repository()
+    assertEquals(
+      AppResult.Failure(AppError.Validation(AppError.LOCAL_TRANSLATION_PACK_MISSING)),
+      repository.translateDiscoverTag("计算机视觉"),
+    )
+    backend.downloaded += "zh-CN"
+    backend.translateResult = { AppResult.Success("Computer Vision") }
+    assertEquals(AppResult.Success("computer-vision"), repository.translateDiscoverTag("计算机视觉"))
+    assertEquals(listOf("计算机视觉"), backend.translateTexts)
+    assertEquals(listOf("zh-CN" to "en"), backend.translateDirections)
+    assertEquals(AppResult.Success("web-tools"), repository.translateDiscoverTag("Web Tools"))
+    assertEquals(1, backend.translateTexts.size)
+  }
+
+  @Test
   fun localTranslation_worksWithoutAiKey_cachesSeparately_andDoesNotRecordUsage(): Unit = runBlocking {
     seedRepo()
     backend.downloaded += "zh-CN"
@@ -584,6 +600,7 @@ class LocalTranslationRepositoryTest {
   private class FakeLocalBackend : LocalTranslationBackend {
     val downloaded = mutableSetOf<String>()
     val translateTexts = mutableListOf<String>()
+    val translateDirections = mutableListOf<Pair<String, String>>()
     val downloadCalls = mutableListOf<String>()
     val deleteCalls = mutableListOf<String>()
     var requiresPackChecks = 0
@@ -608,6 +625,7 @@ class LocalTranslationRepositoryTest {
 
     override suspend fun translate(text: String, sourceLanguage: String, targetLanguage: String): AppResult<String> {
       translateTexts += text
+      translateDirections += sourceLanguage to targetLanguage
       return translateResult(text)
     }
   }
@@ -634,7 +652,7 @@ class LocalTranslationRepositoryTest {
       state.value = state.value.copy(translateRepoDescriptions = enabled)
     }
 
-    override suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String) = Unit
+    override suspend fun saveAiConfig(baseUrl: String, model: String) = Unit
 
     override suspend fun setBaseUrl(baseUrl: String) = Unit
 

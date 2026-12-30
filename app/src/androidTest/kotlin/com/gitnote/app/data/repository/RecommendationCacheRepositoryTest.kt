@@ -64,6 +64,7 @@ class RecommendationCacheRepositoryTest {
       "design" to 3,
       "developer-tools" to 4,
       "fun" to 5,
+      "computer-vision" to 6,
     )
 
   @Before
@@ -146,7 +147,7 @@ class RecommendationCacheRepositoryTest {
 
     override suspend fun setTranslateRepoDescriptions(enabled: Boolean) = Unit
 
-    override suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String) = Unit
+    override suspend fun saveAiConfig(baseUrl: String, model: String) = Unit
 
     override suspend fun setBaseUrl(baseUrl: String) = Unit
 
@@ -172,7 +173,10 @@ class RecommendationCacheRepositoryTest {
     }
   }
 
-  private fun repository(interests: List<DiscoverCategory> = emptyList()): DefaultGitNoteRepository {
+  private fun repository(
+    interests: List<DiscoverCategory> = emptyList(),
+    customTags: List<DiscoverCategory> = emptyList(),
+  ): DefaultGitNoteRepository {
     val secrets =
       object : SecretStore {
         override suspend fun put(key: String, value: String) = Unit
@@ -185,7 +189,7 @@ class RecommendationCacheRepositoryTest {
 
         override suspend fun clearAll() = Unit
       }
-    val settings = MemorySettingsStore(AppSettings(selectedInterests = interests))
+    val settings = MemorySettingsStore(AppSettings(selectedInterests = interests, customTags = customTags))
     val github =
       GitHubClient(
         httpClient = http,
@@ -210,6 +214,26 @@ class RecommendationCacheRepositoryTest {
     assertEquals(requestCounter.get(), requestPaths.size)
     requestPaths.forEach { path ->
       assertTrue("unexpected path: $path", path.contains("per_page=$expected&") || path.endsWith("per_page=$expected"))
+    }
+  }
+
+  @Test
+  fun customTag_filtersChannelAndRecommendationByEnglishTopic(): Unit = runBlocking {
+    val tag = checkNotNull(DiscoverCategory.custom("计算机视觉", "computer-vision"))
+    val repo = repository(interests = listOf(tag), customTags = listOf(tag))
+    for (category in listOf(tag, DiscoverCategory.FOR_YOU)) {
+      requestPaths.clear()
+      val query = FeedQueries.discoverQuery(category)
+      val sort = FeedQueries.discoverSort(category)
+      val result = repo.refreshFeed(query, sort, page = 1, force = false)
+      assertTrue("Expected $query to load, got $result", result is AppResult.Success)
+      assertTrue(requestPaths.isNotEmpty())
+      assertTrue(requestPaths.all {
+        server.url(it).queryParameter("q") == "topic:computer-vision archived:false fork:false"
+      })
+      val cards = repo.observeFeed(query, sort, 1).first()
+      assertTrue(cards.isNotEmpty())
+      assertTrue(cards.all { it.recommendationReason == RecommendationReason.Category(tag) })
     }
   }
 
@@ -273,11 +297,33 @@ class RecommendationCacheRepositoryTest {
       assertEquals(24, refreshedSecondIds.size)
       assertTrue(shown.intersect(refreshedSecondIds.toSet()).isEmpty())
 
-      // 仓库层的极限保护（4 个 type × 1000 条结果的理论安全页数）而非旧的 16 页 / 384 条上限；
-      // 该请求在发网络前就被拒绝。
-      val overLimit = repo.refreshFeed(query, sort, page = FeedQueries.DISCOVER_MAX_LOADED_PAGES + 1, force = false)
-      assertTrue("page beyond the safety bound must be rejected", overLimit is AppResult.Failure)
+      val invalidPage = repo.refreshFeed(query, sort, page = 0, force = false)
+      assertTrue("page numbering starts at one", invalidPage is AppResult.Failure)
     }
+
+  @Test
+  fun finalGitHubPageRetainsCandidatesUpToThe1000ResultBoundary(): Unit = runBlocking {
+    val category = DiscoverCategory.AI_TOOLS
+    val query = FeedQueries.discoverQuery(category)
+    val sort = FeedQueries.discoverSort(category)
+    val repo = repository()
+    val seen = mutableSetOf<Long>()
+    for (page in 1..42) {
+      val result = repo.refreshFeed(query, sort, page = page, force = false)
+      assertTrue("page $page: $result", result is AppResult.Success)
+      val cards = repo.observeFeed(query, sort, page).first()
+      assertEquals(if (page == 42) 16 else 24, cards.size)
+      assertTrue(cards.all { seen.add(it.repo.id) })
+      assertEquals(page < 42, (result as AppResult.Success).value.hasMore)
+    }
+    assertEquals(1_000, seen.size)
+    assertEquals(11, requestCounter.get())
+    val nextBatch = FeedQueries.discoverNextBatchQuery(category)
+    val firstPage = repo.observeFeed(query, sort, 1).first().map { it.repo.id }
+    assertTrue(repo.refreshFeed(nextBatch, sort, 1, force = true) is AppResult.Failure)
+    assertEquals(firstPage, repo.observeFeed(query, sort, 1).first().map { it.repo.id })
+    assertEquals(11, requestCounter.get())
+  }
 
   @Test
   fun sparseType_pageIsStillToppedUpTo24FromOtherTypes_untilAllTypesExhausted(): Unit =

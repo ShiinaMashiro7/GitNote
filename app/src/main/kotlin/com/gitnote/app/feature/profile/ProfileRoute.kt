@@ -115,7 +115,6 @@ fun ProfileRoute(
     onOpenHistory = onOpenHistory,
     onOpenAiCache = onOpenAiSettings,
     onOpenHidden = onOpenHidden,
-    onOpenStar = onOpenLibrary,
     onOpenAiSettings = onOpenAiSettings,
     onOpenNetworkSettings = onOpenNetworkSettings,
     onOpenTranslationSettings = onOpenTranslationSettings,
@@ -137,12 +136,10 @@ fun ProfileRoute(
     // 和主页“编辑频道”共用同一个分类选择对话框；这里维护的是设置里的喜好数组，不是频道数组。
     CategoryPickerDialog(
       title = stringResource(R.string.profile_preferences_dialog_title),
-      description =
-        stringResource(
-          R.string.profile_preferences_dialog_description,
-          FeedQueries.MAX_PREFERRED_INTERESTS,
-        ),
       selected = state.settings.selectedInterests,
+      customTags = state.settings.customTags,
+      onAddCustomTag = repository::addCustomTag,
+      onTranslateTag = repository::translateDiscoverTag,
       maxSelections = FeedQueries.MAX_PREFERRED_INTERESTS,
       resetLabel = stringResource(R.string.profile_preferences_reset),
       resetSelection = emptyList(),
@@ -165,7 +162,6 @@ internal fun ProfileScreen(
   onOpenHistory: () -> Unit,
   onOpenAiCache: () -> Unit,
   onOpenHidden: () -> Unit,
-  onOpenStar: () -> Unit,
   onOpenAiSettings: () -> Unit,
   onOpenNetworkSettings: () -> Unit,
   onOpenTranslationSettings: () -> Unit,
@@ -221,18 +217,6 @@ internal fun ProfileScreen(
           title = stringResource(R.string.profile_row_hidden),
           hint = stringResource(R.string.profile_hint_count, state.hiddenCount),
           onClick = onOpenHidden,
-          showDivider = true,
-        )
-        ProfileRow(
-          icon = GitNoteIcons.Star,
-          title = stringResource(R.string.profile_row_star),
-          hint =
-            if (state.account != null) {
-              stringResource(R.string.profile_hint_count, state.starCount)
-            } else {
-              stringResource(R.string.profile_hint_star_disconnected)
-            },
-          onClick = onOpenStar,
         )
       }
 

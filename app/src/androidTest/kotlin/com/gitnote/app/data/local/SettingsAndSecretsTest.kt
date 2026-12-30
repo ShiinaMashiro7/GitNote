@@ -129,6 +129,19 @@ class SettingsAndSecretsTest {
   }
 
   @Test
+  fun completeOnboarding_savesInterestsAndHistoryWithCompletion(): Unit = runBlocking {
+    val (store, _) = newSettingsStore()
+    val interests = listOf(DiscoverCategory.ANDROID, DiscoverCategory.DESIGN)
+    store.completeOnboarding(interests, recordHistory = false)
+
+    val saved = store.settings.first()
+    assertTrue(saved.onboardingCompleted)
+    assertFalse(saved.recordHistory)
+    assertEquals(interests, saved.selectedInterests)
+    assertEquals(FeedQueries.DEFAULT_HOME_CHANNELS, saved.homeChannels)
+  }
+
+  @Test
   fun settings_setters_updateFlow_andPersistAcrossInstances(): Unit = runBlocking {
     val (store, file) = newSettingsStore()
     store.setOnboardingCompleted(true)
@@ -137,7 +150,8 @@ class SettingsAndSecretsTest {
     store.setNetworkProxy(true, "  proxy.example.com  ", 7890)
     store.setTranslationEngine(TranslationEngine.LOCAL)
     store.setTranslateRepoDescriptions(true)
-    store.saveAiConfig("  https://api.example.com/v1///  ", "  my-model  ", "  en  ")
+    store.setTargetLanguage("en")
+    store.saveAiConfig("  https://api.example.com/v1///  ", "  my-model  ")
     store.addRecentSearch("kotlin")
     store.addRecentSearch("room")
 
@@ -360,11 +374,36 @@ class SettingsAndSecretsTest {
   }
 
   @Test
+  fun settings_customTags_sharedCatalogKeepsChannelAndInterestOrderSeparate(): Unit = runBlocking {
+    val (store, file) = newSettingsStore()
+    val tag = checkNotNull(DiscoverCategory.custom("计算机视觉", "computer-vision"))
+    assertTrue(store.addCustomTag(tag))
+    assertFalse(store.addCustomTag(checkNotNull(DiscoverCategory.custom("视觉", "computer-vision"))))
+    assertFalse(store.addCustomTag(checkNotNull(DiscoverCategory.custom("安卓", "android"))))
+    store.setHomeChannels(listOf(DiscoverCategory.DESIGN, tag))
+    store.setSelectedInterests(listOf(tag, DiscoverCategory.AI_TOOLS))
+
+    val oldScope = scopes.last()
+    oldScope.cancel()
+    oldScope.coroutineContext[Job]!!.join()
+    val newScope = CoroutineScope(Dispatchers.IO + SupervisorJob()).also { scopes.add(it) }
+    val reopened = DataStoreSettingsStore(
+      PreferenceDataStoreFactory.create(scope = newScope, produceFile = { file }),
+    )
+    val saved = reopened.settings.first()
+    assertEquals(listOf(tag), saved.customTags)
+    assertEquals(listOf(DiscoverCategory.DESIGN, tag), saved.homeChannels)
+    assertEquals(listOf(tag, DiscoverCategory.AI_TOOLS), saved.selectedInterests)
+    reopened.setHomeChannels(emptyList())
+    assertEquals(saved.copy(homeChannels = emptyList()), reopened.settings.first())
+  }
+
+  @Test
   fun settings_homeChannels_defaultOrderedDuplicatesEmptyAndClearAll(): Unit = runBlocking {
     val (store, file) = newSettingsStore()
     assertEquals(FeedQueries.DEFAULT_HOME_CHANNELS, store.settings.first().homeChannels)
 
-    // 有序、去重、过滤“推荐”、最多 4 个；与喜好数组互不影响。
+    // 有序、去重、过滤“推荐”，允许选择全部六个频道。
     store.setHomeChannels(
       listOf(
         DiscoverCategory.DESIGN,
@@ -383,6 +422,8 @@ class SettingsAndSecretsTest {
         DiscoverCategory.AI_TOOLS,
         DiscoverCategory.LIFESTYLE,
         DiscoverCategory.FUN,
+        DiscoverCategory.DEVELOPMENT,
+        DiscoverCategory.PRODUCTIVITY,
       ),
       store.settings.first().homeChannels,
     )

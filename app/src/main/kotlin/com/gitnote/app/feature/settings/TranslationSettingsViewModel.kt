@@ -48,6 +48,14 @@ data class TranslationSettingsUiState(
   val error: AppError? = null,
 ) {
   val busy: Boolean get() = pending != null
+  val localAvailable: Boolean
+    get() = !packsLoading && packs.any { it.languageTag == TranslationLanguages.ZH_CN && it.downloaded }
+  val engineAvailable: Boolean get() = canUseEngine(engine)
+
+  fun canUseEngine(engine: TranslationEngine): Boolean = when (engine) {
+    TranslationEngine.LOCAL -> localAvailable
+    TranslationEngine.AI -> keyConfigured
+  }
 }
 
 /**
@@ -95,14 +103,16 @@ class TranslationSettingsViewModel(
             )
           }
         }
-        is AppResult.Failure -> _state.update { it.copy(packsLoading = false, error = result.error) }
+        is AppResult.Failure -> _state.update {
+          it.copy(packsLoading = false, packs = it.packs.map { pack -> pack.copy(downloaded = false) }, error = result.error)
+        }
       }
     }
   }
 
   fun selectEngine(engine: TranslationEngine) {
     val current = _state.value
-    if (current.busy || current.engine == engine) return
+    if (current.busy || current.engine == engine || !current.canUseEngine(engine)) return
     _state.update { it.copy(pending = TranslationSettingsPending.Engine, error = null, feedback = null) }
     viewModelScope.launch {
       val result =
@@ -129,7 +139,7 @@ class TranslationSettingsViewModel(
   fun selectTargetLanguage(language: String) {
     val current = _state.value
     val tag = language.trim()
-    if (current.busy || current.targetLanguage == tag) return
+    if (current.busy || current.targetLanguage == tag || !current.engineAvailable) return
     if (!TranslationLanguages.isSupported(tag)) {
       _state.update {
         it.copy(error = AppError.Validation("默认翻译语言仅支持简体中文与英文"), feedback = null)
@@ -159,7 +169,7 @@ class TranslationSettingsViewModel(
   /** 开关“预翻译仓库描述”；只更新设置，实际翻译由列表观察时在后台按需触发。 */
   fun setTranslateDescriptions(enabled: Boolean) {
     val current = _state.value
-    if (current.busy || current.translateDescriptions == enabled) return
+    if (current.busy || !current.engineAvailable || current.translateDescriptions == enabled) return
     _state.update {
       it.copy(
         pending = TranslationSettingsPending.TranslateDescriptions,

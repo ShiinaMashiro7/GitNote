@@ -2,7 +2,6 @@ package com.gitnote.app.feature.ai
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -36,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -55,7 +52,6 @@ import com.gitnote.app.core.designsystem.components.LoadingState
 import com.gitnote.app.core.designsystem.components.PrimaryButton
 import com.gitnote.app.core.designsystem.components.ScreenTopBar
 import com.gitnote.app.core.designsystem.icons.GitNoteIcons
-import com.gitnote.app.core.designsystem.theme.GitNoteBody
 import com.gitnote.app.core.designsystem.theme.GitNoteIndigo
 import com.gitnote.app.core.designsystem.theme.GitNoteIndigoDeep
 import com.gitnote.app.core.designsystem.theme.GitNoteIndigoSoft
@@ -68,7 +64,7 @@ import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 import com.gitnote.app.domain.repository.GitNoteRepository
 
 /**
- * AI 设置页面入口（BYOK：Base URL / 模型 / API Key / 目标语言）。
+ * AI 服务设置，管理地址、模型和 API Key。
  *
  * - 只通过 [AiSettingsViewModel] 观察 `observeSettings()`；已保存的 Key 不会被读回或显示，
  *   仅展示“已保存，输入新 Key 可替换”的掩码提示与“移除 Key”。
@@ -80,6 +76,7 @@ fun AiSettingsRoute(
   repository: GitNoteRepository,
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
+  onContinue: (() -> Unit)? = null,
 ) {
   val viewModel: AiSettingsViewModel = viewModel(factory = AiSettingsViewModel.factory(repository))
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -88,9 +85,9 @@ fun AiSettingsRoute(
     onBack = onBack,
     onBaseUrlChange = viewModel::onBaseUrlChange,
     onModelChange = viewModel::onModelChange,
-    onTargetLanguageChange = viewModel::onTargetLanguageChange,
     onApiKeyChange = viewModel::onApiKeyChange,
-    onSave = viewModel::save,
+    onSave = { viewModel.save { onContinue?.invoke() } },
+    onContinue = onContinue,
     onRemoveKey = viewModel::removeKey,
     onFetchModels = viewModel::fetchModels,
     onModelSelected = viewModel::selectModel,
@@ -105,7 +102,6 @@ internal fun AiSettingsScreen(
   onBack: () -> Unit,
   onBaseUrlChange: (String) -> Unit,
   onModelChange: (String) -> Unit,
-  onTargetLanguageChange: (String) -> Unit,
   onApiKeyChange: (String) -> Unit,
   onSave: () -> Unit,
   onRemoveKey: () -> Unit,
@@ -113,14 +109,13 @@ internal fun AiSettingsScreen(
   onModelSelected: (String) -> Unit,
   onDismissModelPicker: () -> Unit,
   modifier: Modifier = Modifier,
+  onContinue: (() -> Unit)? = null,
 ) {
   var keyVisible by rememberSaveable { mutableStateOf(false) }
   Column(modifier = modifier.fillMaxSize().background(GitNoteSurface)) {
-    ScreenTopBar(
-      title = stringResource(R.string.ai_settings_title),
-      onBack = onBack,
-      showDivider = true,
-    )
+    if (onContinue == null) {
+      ScreenTopBar(title = stringResource(R.string.ai_settings_title), onBack = onBack, showDivider = true)
+    }
     if (!state.loaded) {
       LoadingState(modifier = Modifier.fillMaxWidth().weight(1f))
     } else {
@@ -133,35 +128,11 @@ internal fun AiSettingsScreen(
             .padding(horizontal = 20.dp)
             .padding(top = 14.dp, bottom = 28.dp),
       ) {
-        Text(
-          text = stringResource(R.string.ai_settings_heading),
-          color = GitNoteInk,
-          fontSize = 20.sp,
-          lineHeight = 28.sp,
-          fontWeight = FontWeight.Bold,
-          letterSpacing = (-0.3).sp,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-          text = stringResource(R.string.ai_settings_intro),
-          color = GitNoteMuted,
-          fontSize = 13.sp,
-          lineHeight = 21.sp,
-        )
-        Spacer(Modifier.height(16.dp))
         state.feedback?.let { feedback ->
           AiSettingsFeedbackBanner(feedback = feedback)
           Spacer(Modifier.height(12.dp))
         }
         BaseUrlField(state = state, onChange = onBaseUrlChange)
-        Spacer(Modifier.height(8.dp))
-        ModelField(
-          state = state,
-          onChange = onModelChange,
-          onFetchModels = onFetchModels,
-          onModelSelected = onModelSelected,
-          onDismissModelPicker = onDismissModelPicker,
-        )
         Spacer(Modifier.height(8.dp))
         ApiKeyField(
           state = state,
@@ -170,20 +141,34 @@ internal fun AiSettingsScreen(
           onChange = onApiKeyChange,
           onRemoveKey = onRemoveKey,
         )
-        Spacer(Modifier.height(18.dp))
-        TargetLanguageField(state = state, onSelect = onTargetLanguageChange)
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(8.dp))
+        ModelField(
+          state = state,
+          onChange = onModelChange,
+          onFetchModels = onFetchModels,
+          onModelSelected = onModelSelected,
+          onDismissModelPicker = onDismissModelPicker,
+        )
+      }
+      Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
         PrimaryButton(
           text =
             stringResource(
-              if (state.saving) R.string.ai_settings_saving else R.string.ai_settings_save,
+              when {
+                state.saving -> R.string.ai_settings_saving
+                onContinue != null -> R.string.onboarding_save_continue
+                else -> R.string.ai_settings_save
+              },
             ),
           onClick = onSave,
-          enabled = state.canSubmit,
+          enabled = state.canSubmit && (onContinue == null || state.keyConfigured || state.hasKeyInput),
           loading = state.saving,
         )
-        Spacer(Modifier.height(24.dp))
-        PrivacySection()
+        if (onContinue != null) {
+          TextButton(onClick = onContinue, enabled = state.canSubmit, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.onboarding_skip_ai), color = GitNoteMuted)
+          }
+        }
       }
     }
   }
@@ -244,12 +229,7 @@ private fun BaseUrlField(state: AiSettingsUiState, onChange: (String) -> Unit) {
     enabled = state.canSubmit,
     label = { Text(stringResource(R.string.ai_settings_base_url_label)) },
     placeholder = { Text(stringResource(R.string.ai_settings_base_url_placeholder)) },
-    supportingText = {
-      Text(
-        text = error?.let { aiSettingsFieldErrorText(it) } ?: stringResource(R.string.ai_settings_base_url_support),
-        color = if (error != null) GitNoteRed else GitNoteMuted,
-      )
-    },
+    supportingText = if (error == null) null else { { Text(aiSettingsFieldErrorText(error)) } },
     isError = error != null,
     singleLine = true,
     shape = RoundedCornerShape(12.dp),
@@ -284,12 +264,7 @@ private fun ModelField(
       enabled = state.canSubmit,
       label = { Text(stringResource(R.string.ai_settings_model_label)) },
       placeholder = { Text(stringResource(R.string.ai_settings_model_placeholder)) },
-      supportingText = {
-        Text(
-          text = errorText ?: stringResource(R.string.ai_settings_model_support),
-          color = if (errorText != null) GitNoteRed else GitNoteMuted,
-        )
-      },
+      supportingText = if (errorText == null) null else { { Text(errorText, color = GitNoteRed) } },
       isError = errorText != null,
       singleLine = true,
       shape = RoundedCornerShape(12.dp),
@@ -300,12 +275,9 @@ private fun ModelField(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-        text =
-          if (state.availableModels.isNotEmpty()) {
-            stringResource(R.string.ai_settings_models_count, state.availableModels.size)
-          } else {
-            stringResource(R.string.ai_settings_models_hint)
-          },
+        text = if (state.availableModels.isNotEmpty()) {
+          stringResource(R.string.ai_settings_models_count, state.availableModels.size)
+        } else "",
         color = GitNoteMuted,
         fontSize = 12.sp,
         lineHeight = 18.sp,
@@ -478,19 +450,6 @@ private fun ApiKeyField(
           }
         }
       },
-      supportingText = {
-        Text(
-          text =
-            stringResource(
-              if (state.keyConfigured) {
-                R.string.ai_settings_key_support_saved
-              } else {
-                R.string.ai_settings_key_support_empty
-              },
-            ),
-          color = GitNoteMuted,
-        )
-      },
       visualTransformation =
         if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -515,23 +474,14 @@ private fun ApiKeyField(
           modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = stringResource(R.string.ai_settings_key_saved_badge),
-            color = GitNoteInk,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.Medium,
-          )
-          Spacer(Modifier.height(2.dp))
-          Text(
-            text = stringResource(R.string.ai_settings_key_masked),
-            color = GitNoteMuted,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-            letterSpacing = 1.5.sp,
-          )
-        }
+        Text(
+          text = stringResource(R.string.ai_settings_key_saved_badge),
+          modifier = Modifier.weight(1f),
+          color = GitNoteInk,
+          fontSize = 13.sp,
+          lineHeight = 18.sp,
+          fontWeight = FontWeight.Medium,
+        )
         Spacer(Modifier.width(6.dp))
         TextButton(
           onClick = onRemoveKey,
@@ -548,148 +498,6 @@ private fun ApiKeyField(
           )
         }
       }
-    }
-  }
-}
-
-@Composable
-private fun TargetLanguageField(state: AiSettingsUiState, onSelect: (String) -> Unit) {
-  Column(modifier = Modifier.fillMaxWidth()) {
-    Text(
-      text = stringResource(R.string.ai_settings_language_label),
-      color = GitNoteInk,
-      fontSize = 14.sp,
-      lineHeight = 20.sp,
-      fontWeight = FontWeight.SemiBold,
-    )
-    Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      LanguageOption(
-        label = stringResource(R.string.ai_settings_language_zh),
-        selected = state.targetLanguage == AiSettingsRules.TARGET_LANGUAGE_ZH,
-        enabled = state.canSubmit,
-        onClick = { onSelect(AiSettingsRules.TARGET_LANGUAGE_ZH) },
-      )
-      LanguageOption(
-        label = stringResource(R.string.ai_settings_language_en),
-        selected = state.targetLanguage == AiSettingsRules.TARGET_LANGUAGE_EN,
-        enabled = state.canSubmit,
-        onClick = { onSelect(AiSettingsRules.TARGET_LANGUAGE_EN) },
-      )
-    }
-    Spacer(Modifier.height(6.dp))
-    Text(
-      text = stringResource(R.string.ai_settings_language_support),
-      color = GitNoteMuted,
-      fontSize = 12.sp,
-      lineHeight = 18.sp,
-    )
-  }
-}
-
-@Composable
-private fun LanguageOption(
-  label: String,
-  selected: Boolean,
-  enabled: Boolean,
-  onClick: () -> Unit,
-) {
-  val container = if (selected) GitNoteIndigoSoft else GitNoteSoft
-  val content = if (selected) GitNoteIndigoDeep else GitNoteBody
-  Row(
-    modifier =
-      Modifier
-        .heightIn(min = 40.dp)
-        .clip(RoundedCornerShape(20.dp))
-        .background(container.copy(alpha = if (enabled) 1f else 0.5f))
-        .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    if (selected) {
-      Icon(
-        imageVector = GitNoteIcons.Check,
-        contentDescription = null,
-        tint = content,
-        modifier = Modifier.size(14.dp),
-      )
-      Spacer(Modifier.width(5.dp))
-    }
-    Text(
-      text = label,
-      color = content,
-      fontSize = 13.sp,
-      lineHeight = 18.sp,
-      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-      maxLines = 1,
-    )
-  }
-}
-
-@Composable
-private fun PrivacySection() {
-  Column(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(16.dp))
-        .background(GitNoteSoft)
-        .padding(16.dp),
-  ) {
-    Text(
-      text = stringResource(R.string.ai_settings_privacy_title),
-      color = GitNoteInk,
-      fontSize = 14.sp,
-      lineHeight = 20.sp,
-      fontWeight = FontWeight.Bold,
-    )
-    PrivacyItem(
-      icon = GitNoteIcons.Ai,
-      title = stringResource(R.string.ai_settings_privacy_on_demand_title),
-      body = stringResource(R.string.ai_settings_privacy_on_demand_body),
-    )
-    PrivacyItem(
-      icon = GitNoteIcons.Globe,
-      title = stringResource(R.string.ai_settings_privacy_direct_title),
-      body = stringResource(R.string.ai_settings_privacy_direct_body),
-    )
-    PrivacyItem(
-      icon = GitNoteIcons.Lock,
-      title = stringResource(R.string.ai_settings_privacy_keystore_title),
-      body = stringResource(R.string.ai_settings_privacy_keystore_body),
-    )
-  }
-}
-
-@Composable
-private fun PrivacyItem(icon: ImageVector, title: String, body: String) {
-  Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-    Box(
-      modifier =
-        Modifier
-          .size(30.dp)
-          .clip(RoundedCornerShape(9.dp))
-          .background(GitNoteSurface),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = GitNoteIndigo,
-        modifier = Modifier.size(16.dp),
-      )
-    }
-    Spacer(Modifier.width(10.dp))
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = title,
-        color = GitNoteInk,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
-        fontWeight = FontWeight.SemiBold,
-      )
-      Spacer(Modifier.height(2.dp))
-      Text(text = body, color = GitNoteMuted, fontSize = 12.sp, lineHeight = 19.sp)
     }
   }
 }

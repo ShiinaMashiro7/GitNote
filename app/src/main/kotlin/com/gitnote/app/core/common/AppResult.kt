@@ -19,6 +19,7 @@ sealed class AppError(message: String, cause: Throwable? = null) : Exception(mes
   companion object {
     /** 仓库确实没有 README 时的 Validation reason；UI 会映射成专门文案。 */
     const val README_MISSING: String = "README_MISSING"
+    const val LOCAL_TRANSLATION_PACK_MISSING = "LOCAL_TRANSLATION_PACK_MISSING"
   }
 }
 

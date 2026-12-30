@@ -2,20 +2,33 @@
 <resources>
     <!-- 主页“编辑频道”与设置“喜好设置”共用的分类选择对话框 -->
     <string name="category_picker_selected_count">已选 %1$d/%2$d</string>
+    <string name="category_picker_selected_title">我的频道</string>
     <string name="category_picker_available_title">可添加</string>
-    <string name="category_picker_drag_hint">点击已选标签移回下方；按住标签拖动可调整顺序</string>
     <string name="category_picker_all_selected">已全部选择</string>
     <string name="category_picker_add">添加 %1$s</string>
-    <string name="category_picker_add_action">添加</string>
     <string name="category_picker_save">保存</string>
-    <string name="category_picker_cancel">取消</string>
+    <string name="category_picker_cancel">关闭</string>
     <string name="category_picker_remove">移除 %1$s</string>
+    <string name="category_picker_move_earlier">将 %1$s 前移</string>
+    <string name="category_picker_move_later">将 %1$s 后移</string>
+    <string name="category_picker_pinned">推荐，固定在第一位</string>
+    <string name="category_picker_custom">自定义标签</string>
+    <string name="category_picker_custom_label">显示名称（建议用中文）</string>
+    <string name="category_picker_custom_label_example">例如：计算机视觉</string>
+    <string name="category_picker_custom_topic">GitHub 英文 Topic</string>
+    <string name="category_picker_custom_topic_hint">GitHub 搜索使用这里的英文 Topic</string>
+    <string name="category_picker_invalid_topic">请输入英文、数字或连字符，例如 computer-vision</string>
+    <string name="category_picker_duplicate_topic">这个英文 Topic 已有标签</string>
+    <string name="category_picker_create_failed">添加失败，请重试</string>
+    <string name="category_picker_custom_add">添加标签</string>
+    <string name="category_picker_translate">翻译为英文</string>
+    <string name="category_picker_translating">翻译中…</string>
+    <string name="category_picker_translate_missing_pack">请先在翻译设置下载简体中文语言包</string>
+    <string name="category_picker_translate_missing_key">请先在 AI 服务设置中配置 Key</string>
+    <string name="category_picker_translate_failed">翻译失败，请重试或手动填写</string>
     <string name="category_picker_limit_hint">最多选择 %1$d 个，已达到上限</string>
 
-    <!-- 主页推荐栏末尾的“编辑” -->
-    <string name="feed_channels_edit">编辑</string>
+    <!-- 主页频道栏末尾的三横线按钮 -->
     <string name="feed_channels_dialog_title">编辑频道</string>
-    <string name="feed_channels_dialog_description">选择主页显示的频道并调整顺序，最多 %1$d 个。“推荐”始终显示，不计入上限。</string>
     <string name="feed_channels_reset">恢复默认</string>
-    <string name="feed_channels_empty">未选择频道，主页只显示“推荐”</string>
 </resources>

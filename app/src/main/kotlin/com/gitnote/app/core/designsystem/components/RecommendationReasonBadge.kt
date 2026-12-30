@@ -21,7 +21,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gitnote.app.R
-import com.gitnote.app.core.common.DiscoverCategory
 import com.gitnote.app.core.designsystem.theme.GitNoteIndigo
 import com.gitnote.app.core.designsystem.theme.GitNoteIndigoDeep
 import com.gitnote.app.core.designsystem.theme.GitNoteSurface
@@ -68,23 +67,9 @@ private fun recommendationReasonLabel(reason: RecommendationReason): String =
       stringResource(R.string.feed_recommend_reason_topic, topicDisplayName(reason.topic))
     is RecommendationReason.Language ->
       stringResource(R.string.feed_recommend_reason_language, languageDisplayName(reason.language))
-    is RecommendationReason.Category -> categoryDisplayName(reason.category)
+    is RecommendationReason.Category -> discoverCategoryLabel(reason.category)
     RecommendationReason.Explore -> stringResource(R.string.feed_recommend_reason_explore)
   }
-
-@Composable
-private fun categoryDisplayName(category: DiscoverCategory): String =
-  stringResource(
-    when (category) {
-      DiscoverCategory.FOR_YOU -> R.string.feed_category_for_you
-      DiscoverCategory.AI_TOOLS -> R.string.feed_category_ai_tools
-      DiscoverCategory.PRODUCTIVITY -> R.string.feed_category_productivity
-      DiscoverCategory.LIFESTYLE -> R.string.feed_category_lifestyle
-      DiscoverCategory.DESIGN -> R.string.feed_category_design
-      DiscoverCategory.DEVELOPMENT -> R.string.feed_category_development
-      DiscoverCategory.FUN -> R.string.feed_category_fun
-    },
-  )
 
 /** GitHub topic 全是小写英文；展示时只翻译常见词，其余保留可读形式。 */
 private fun topicDisplayName(topic: String): String =

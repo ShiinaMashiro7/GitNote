@@ -98,7 +98,7 @@ app/schemas/                      Room 导出的数据库 schema
 - 原生库由 ML Kit、DataStore、AndroidX 依赖提供，项目本身没有 NDK/CMake 源码。构建时保持 `.so` 不压缩存储。已核对 debug 与 release 的 ABI split 和 universal 包均包含对应 ABI 的 `libtranslate_jni.so`，且 `zipalign -c -P 16` 通过；升级 AGP 后需复核。
 - 构建产物位于 `app/build/outputs/`。容器构建不依赖宿主的 `local.properties`；本机构建通过 `ANDROID_HOME` 或本地 `local.properties` 指向 SDK。`local.properties`、`.run/` 等机器级文件不入库。发布签名配置只从未跟踪本地文件或环境变量读取，仓库和镜像不保存相关材料。
 - `assembleDebug` / `assembleRelease` 完成后输出构建摘要，包含版本、构建类型、签名方式和 GitHub 登录状态。Release 签名配置完整时使用发布密钥库；四项全部留空时使用本机 debug 密钥（产物可直接安装，仅适合本地使用，不代表官方发布签名）；只填写部分项时在配置阶段报错。`gitnote.githubClientId` 为空时摘要提示应用内 GitHub 登录与 Star 不可用。
-- GitHub Actions 发布流程位于 `.github/workflows/release.yml`，由 `vMAJOR.MINOR.PATCH` 标签触发；构建签名 release APK、重命名并按 ABI 上传到 GitHub Release，同时生成 `SHA256SUMS`。`versionName` 来自标签，`versionCode` 按 `major * 10000 + minor * 100 + patch` 覆盖注入。
+- GitHub Actions 发布流程位于 `.github/workflows/release.yml`，由 `MAJOR.MINOR.PATCH` 或 `vMAJOR.MINOR.PATCH` 标签触发。流程构建并上传各 ABI 的签名 APK 和 `SHA256SUMS`。GitHub Release 使用注释标签的内容作为版本说明，轻量标签使用 GitHub 生成的说明。`versionName` 来自标签，`versionCode` 按 `major * 10000 + minor * 100 + patch` 覆盖注入。
 
 ## 8. 已知限制
 

@@ -20,6 +20,12 @@ interface SettingsStore {
 
   suspend fun setOnboardingCompleted(completed: Boolean)
 
+  suspend fun completeOnboarding(interests: List<DiscoverCategory>, recordHistory: Boolean) {
+    setSelectedInterests(interests)
+    setRecordHistory(recordHistory)
+    setOnboardingCompleted(true)
+  }
+
   /** 记录浏览历史的隐私开关，默认 true；关闭只停止后续写入，不自动删除已有历史。 */
   suspend fun setRecordHistory(enabled: Boolean)
 
@@ -36,7 +42,7 @@ interface SettingsStore {
   suspend fun setTranslateRepoDescriptions(enabled: Boolean)
 
   /** 一次性保存 AI 配置：baseUrl（去首尾空白与末尾斜杠）、model、targetLanguage。 */
-  suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String)
+  suspend fun saveAiConfig(baseUrl: String, model: String)
 
   suspend fun setBaseUrl(baseUrl: String)
 
@@ -74,6 +80,8 @@ interface SettingsStore {
 
   /** 保存主页频道数组（有序）；空数组表示主页只保留“推荐”。 */
   suspend fun setHomeChannels(channels: List<DiscoverCategory>) {}
+
+  suspend fun addCustomTag(tag: DiscoverCategory): Boolean = false
 
   /**
    * 累加 AI 用量（仅对服务商实际返回用量的非缓存调用调用）：

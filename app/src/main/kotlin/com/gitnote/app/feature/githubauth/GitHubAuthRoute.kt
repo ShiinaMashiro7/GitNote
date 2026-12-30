@@ -24,12 +24,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.designsystem.components.CoverArt
+import com.gitnote.app.core.designsystem.components.IconTextButton
 import com.gitnote.app.core.designsystem.components.PrimaryButton
 import com.gitnote.app.core.designsystem.components.ScreenTopBar
 import com.gitnote.app.core.designsystem.components.SecondaryButton
@@ -368,19 +367,9 @@ private fun WaitingContent(
   val userCode = flow.device.userCode
   var copiedCode by remember(userCode) { mutableStateOf<String?>(null) }
   var openFailed by remember(flow.device.deviceCode) { mutableStateOf(false) }
-  // 每个新的用户码只自动唤起一次系统浏览器；旋转/重组后由 saveable 记住，避免反复跳转。
-  // 用户码本身已在页面明文展示，不作为访问令牌保存。
-  var autoOpenedUserCode by rememberSaveable { mutableStateOf<String?>(null) }
   val copied = copiedCode == userCode
   val url = flow.url
   val expiringSoon = flow.remainingSeconds <= 60
-
-  LaunchedEffect(userCode, url) {
-    if (url != null && autoOpenedUserCode != userCode) {
-      autoOpenedUserCode = userCode
-      openFailed = runCatching { uriHandler.openUri(url) }.isFailure
-    }
-  }
 
   AccessTitle(stringResource(R.string.github_auth_waiting_title))
   Spacer(Modifier.height(10.dp))
@@ -434,6 +423,17 @@ private fun WaitingContent(
           fontWeight = if (expiringSoon) FontWeight.SemiBold else FontWeight.Normal,
         )
       }
+      IconTextButton(
+        text = stringResource(if (copied) R.string.github_auth_copied else R.string.github_auth_copy_code),
+        icon = if (copied) GitNoteIcons.Check else GitNoteIcons.Copy,
+        onClick = {
+          clipboardScope.launch {
+            runCatching {
+              clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("GitNote", userCode)))
+            }.onSuccess { copiedCode = userCode }
+          }
+        },
+      )
     }
   }
   Spacer(Modifier.height(14.dp))
@@ -452,29 +452,6 @@ private fun WaitingContent(
     )
   }
   Spacer(Modifier.height(18.dp))
-  Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    SecondaryButton(
-      text =
-        stringResource(
-          if (copied) R.string.github_auth_copied else R.string.github_auth_copy_code,
-        ),
-      onClick = {
-        clipboardScope.launch {
-          runCatching {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("GitNote", userCode)))
-          }.onSuccess { copiedCode = userCode }
-        }
-      },
-      modifier = Modifier.weight(1f),
-    )
-    Spacer(Modifier.width(10.dp))
-    SecondaryButton(
-      text = stringResource(R.string.github_auth_regenerate),
-      onClick = onStartDeviceFlow,
-      modifier = Modifier.weight(1f),
-    )
-  }
-  Spacer(Modifier.height(10.dp))
   PrimaryButton(
     text = stringResource(R.string.github_auth_open_github),
     onClick = {
@@ -508,6 +485,9 @@ private fun WaitingContent(
     horizontalArrangement = Arrangement.Center,
     verticalAlignment = Alignment.CenterVertically,
   ) {
+    TextButton(onClick = onStartDeviceFlow) {
+      Text(stringResource(R.string.github_auth_regenerate), color = GitNoteMuted)
+    }
     TextButton(onClick = onBack) {
       Text(
         text = stringResource(R.string.github_auth_back),

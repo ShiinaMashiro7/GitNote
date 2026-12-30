@@ -3,6 +3,7 @@ package com.gitnote.app.feature.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gitnote.app.R
 import com.gitnote.app.core.designsystem.components.LoadingState
+import com.gitnote.app.core.designsystem.components.PrimaryButton
 import com.gitnote.app.core.designsystem.components.ScreenTopBar
 import com.gitnote.app.core.designsystem.icons.GitNoteIcons
 import com.gitnote.app.core.designsystem.theme.GitNoteDanger
@@ -56,6 +58,7 @@ fun TranslationSettingsRoute(
   repository: GitNoteRepository,
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
+  onContinue: (() -> Unit)? = null,
 ) {
   val viewModel: TranslationSettingsViewModel =
     viewModel(factory = TranslationSettingsViewModel.factory(repository))
@@ -69,6 +72,7 @@ fun TranslationSettingsRoute(
     onDeletePack = viewModel::deleteLanguagePack,
     onTranslateDescriptionsChange = viewModel::setTranslateDescriptions,
     modifier = modifier,
+    onContinue = onContinue,
   )
 }
 
@@ -82,13 +86,12 @@ internal fun TranslationSettingsScreen(
   onDeletePack: (String) -> Unit,
   onTranslateDescriptionsChange: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
+  onContinue: (() -> Unit)? = null,
 ) {
   Column(modifier = modifier.fillMaxSize().background(GitNoteSurface)) {
-    ScreenTopBar(
-      title = stringResource(R.string.translation_settings_title),
-      onBack = onBack,
-      showDivider = true,
-    )
+    if (onContinue == null) {
+      ScreenTopBar(title = stringResource(R.string.translation_settings_title), onBack = onBack, showDivider = true)
+    }
     if (!state.loaded) {
       LoadingState(modifier = Modifier.fillMaxWidth().weight(1f))
     } else {
@@ -140,42 +143,36 @@ internal fun TranslationSettingsScreen(
         }
 
         SectionTitle(text = stringResource(R.string.translation_settings_heading))
-        SelectableSettingCard(
-          title = stringResource(R.string.translation_settings_engine_ai_title),
-          body = stringResource(R.string.translation_settings_engine_ai_body),
-          selected = state.engine == TranslationEngine.AI,
-          enabled = !state.busy,
-          onClick = { onEngineChange(TranslationEngine.AI) },
-        )
-        Spacer(Modifier.height(8.dp))
-        SelectableSettingCard(
-          title = stringResource(R.string.translation_settings_engine_local_title),
-          body = stringResource(R.string.translation_settings_engine_local_body),
-          selected = state.engine == TranslationEngine.LOCAL,
-          enabled = !state.busy,
-          onClick = { onEngineChange(TranslationEngine.LOCAL) },
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          SelectableSettingCard(
+            title = stringResource(R.string.translation_settings_engine_local_title),
+            selected = state.engine == TranslationEngine.LOCAL && state.localAvailable,
+            enabled = !state.busy && state.localAvailable,
+            onClick = { onEngineChange(TranslationEngine.LOCAL) },
+            modifier = Modifier.weight(1f),
+          )
+          SelectableSettingCard(
+            title = stringResource(R.string.translation_settings_engine_ai_title),
+            selected = state.engine == TranslationEngine.AI && state.keyConfigured,
+            enabled = !state.busy && state.keyConfigured,
+            onClick = { onEngineChange(TranslationEngine.AI) },
+            modifier = Modifier.weight(1f),
+          )
+        }
         if (state.pending == TranslationSettingsPending.Engine) {
           PendingRow(text = stringResource(R.string.translation_settings_engine_pending))
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-          text =
-            stringResource(
-              if (state.engine == TranslationEngine.LOCAL) {
-                R.string.translation_settings_local_hint
-              } else {
-                R.string.translation_settings_ai_hint
-              },
-            ),
-          color = GitNoteMuted,
-          fontSize = 12.5.sp,
-          lineHeight = 19.sp,
-        )
-        if (state.engine == TranslationEngine.AI && !state.keyConfigured) {
-          Spacer(Modifier.height(4.dp))
+        val unavailableHint = when {
+          state.engineAvailable -> null
+          state.packsLoading -> R.string.translation_settings_pack_loading
+          state.localAvailable -> R.string.translation_settings_switch_local
+          state.keyConfigured -> R.string.translation_settings_switch_ai
+          else -> R.string.translation_settings_unavailable
+        }
+        if (unavailableHint != null) {
+          Spacer(Modifier.height(8.dp))
           Text(
-            text = stringResource(R.string.translation_settings_api_no_key_note),
+            text = stringResource(unavailableHint),
             color = GitNoteDanger,
             fontSize = 12.5.sp,
             lineHeight = 19.sp,
@@ -184,34 +181,27 @@ internal fun TranslationSettingsScreen(
 
         Spacer(Modifier.height(22.dp))
         SectionTitle(text = stringResource(R.string.translation_settings_language_heading))
-        SelectableSettingCard(
-          title = stringResource(R.string.translation_settings_language_zh),
-          tag = stringResource(R.string.translation_settings_language_zh_tag),
-          selected = state.targetLanguage == TranslationLanguages.ZH_CN,
-          enabled = !state.busy,
-          onClick = { onTargetLanguageChange(TranslationLanguages.ZH_CN) },
-        )
-        Spacer(Modifier.height(8.dp))
-        SelectableSettingCard(
-          title = stringResource(R.string.translation_settings_language_en),
-          tag = stringResource(R.string.translation_settings_language_en_tag),
-          selected = state.targetLanguage == TranslationLanguages.EN,
-          enabled = !state.busy,
-          onClick = { onTargetLanguageChange(TranslationLanguages.EN) },
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          SelectableSettingCard(
+            title = stringResource(R.string.translation_settings_language_zh),
+            selected = state.targetLanguage == TranslationLanguages.ZH_CN,
+            enabled = !state.busy && state.engineAvailable,
+            onClick = { onTargetLanguageChange(TranslationLanguages.ZH_CN) },
+            modifier = Modifier.weight(1f),
+          )
+          SelectableSettingCard(
+            title = stringResource(R.string.translation_settings_language_en),
+            selected = state.targetLanguage == TranslationLanguages.EN,
+            enabled = !state.busy && state.engineAvailable,
+            onClick = { onTargetLanguageChange(TranslationLanguages.EN) },
+            modifier = Modifier.weight(1f),
+          )
+        }
         if (state.pending == TranslationSettingsPending.TargetLanguage) {
           PendingRow(text = stringResource(R.string.translation_settings_language_pending))
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-          text = stringResource(R.string.translation_settings_language_note),
-          color = GitNoteMuted,
-          fontSize = 12.5.sp,
-          lineHeight = 19.sp,
-        )
 
         Spacer(Modifier.height(22.dp))
-        SectionTitle(text = stringResource(R.string.translation_settings_descriptions_heading))
         Row(
           modifier =
             Modifier
@@ -227,7 +217,7 @@ internal fun TranslationSettingsScreen(
               )
               .toggleable(
                 value = state.translateDescriptions,
-                enabled = !state.busy,
+                enabled = !state.busy && state.engineAvailable,
                 role = Role.Switch,
                 onValueChange = onTranslateDescriptionsChange,
               )
@@ -244,7 +234,10 @@ internal fun TranslationSettingsScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-              text = stringResource(R.string.translation_settings_descriptions_body),
+              text = stringResource(
+                if (state.engine == TranslationEngine.AI) R.string.translation_settings_descriptions_cost
+                else R.string.translation_settings_descriptions_body,
+              ),
               color = GitNoteMuted,
               fontSize = 12.5.sp,
               lineHeight = 19.sp,
@@ -254,56 +247,39 @@ internal fun TranslationSettingsScreen(
           Switch(
             checked = state.translateDescriptions,
             onCheckedChange = null,
-            enabled = !state.busy,
+            enabled = !state.busy && state.engineAvailable,
           )
         }
         if (state.pending == TranslationSettingsPending.TranslateDescriptions) {
           PendingRow(text = stringResource(R.string.translation_settings_descriptions_pending))
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-          text =
-            stringResource(
-              if (state.engine == TranslationEngine.LOCAL) {
-                R.string.translation_settings_descriptions_local_note
-              } else {
-                R.string.translation_settings_descriptions_ai_note
-              },
-            ),
-          color = if (state.engine == TranslationEngine.AI && !state.keyConfigured) {
-            GitNoteDanger
-          } else {
-            GitNoteMuted
-          },
-          fontSize = 12.5.sp,
-          lineHeight = 19.sp,
-        )
-
-        Spacer(Modifier.height(22.dp))
-        SectionTitle(text = stringResource(R.string.translation_settings_packs_heading))
-        Text(
-          text = stringResource(R.string.translation_settings_packs_note),
-          color = GitNoteMuted,
-          fontSize = 12.5.sp,
-          lineHeight = 19.sp,
-        )
-        Spacer(Modifier.height(10.dp))
-        for (pack in state.packs) {
-          LanguagePackCard(
-            pack = pack,
-            packsLoading = state.packsLoading,
-            busy = state.busy,
-            onDownload = { onDownloadPack(pack.languageTag) },
-            onDelete = { onDeletePack(pack.languageTag) },
-          )
+        if (state.engine == TranslationEngine.LOCAL || !state.engineAvailable) {
+          Spacer(Modifier.height(22.dp))
+          SectionTitle(text = stringResource(R.string.translation_settings_packs_heading))
+          for (pack in state.packs.filter { it.languageTag == TranslationLanguages.ZH_CN }) {
+            LanguagePackCard(
+              pack = pack,
+              packsLoading = state.packsLoading,
+              busy = state.busy,
+              onDownload = { onDownloadPack(pack.languageTag) },
+              onDelete = { onDeletePack(pack.languageTag) },
+            )
+          }
           Spacer(Modifier.height(8.dp))
+          Text(
+            text = stringResource(R.string.translation_settings_attribution),
+            color = GitNoteMuted,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+          )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-          text = stringResource(R.string.translation_settings_attribution),
-          color = GitNoteMuted,
-          fontSize = 12.sp,
-          lineHeight = 18.sp,
+      }
+      if (onContinue != null) {
+        PrimaryButton(
+          text = stringResource(R.string.onboarding_continue),
+          onClick = onContinue,
+          enabled = !state.busy,
+          modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
         )
       }
     }
@@ -329,8 +305,6 @@ private fun SelectableSettingCard(
   enabled: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  body: String? = null,
-  tag: String? = null,
 ) {
   val shape = RoundedCornerShape(14.dp)
   Row(
@@ -347,38 +321,17 @@ private fun SelectableSettingCard(
           onClick = onClick,
         )
         .padding(horizontal = 14.dp, vertical = 12.dp),
-    verticalAlignment = Alignment.Top,
+    verticalAlignment = Alignment.CenterVertically,
   ) {
-    Column(modifier = Modifier.weight(1f)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-          text = title,
-          color = GitNoteInk,
-          fontSize = 15.sp,
-          lineHeight = 21.sp,
-          fontWeight = FontWeight.SemiBold,
-        )
-        if (tag != null) {
-          Spacer(Modifier.width(8.dp))
-          Text(
-            text = tag,
-            color = GitNoteMuted,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-          )
-        }
-      }
-      if (body != null) {
-        Spacer(Modifier.height(4.dp))
-        Text(
-          text = body,
-          color = GitNoteMuted,
-          fontSize = 12.5.sp,
-          lineHeight = 19.sp,
-        )
-      }
-    }
-    if (selected) {
+    Text(
+      text = title,
+      modifier = Modifier.weight(1f),
+      color = if (enabled) GitNoteInk else GitNoteMuted,
+      fontSize = 14.sp,
+      lineHeight = 20.sp,
+      fontWeight = FontWeight.Medium,
+    )
+    if (selected && enabled) {
       Spacer(Modifier.width(8.dp))
       Icon(
         imageVector = GitNoteIcons.Check,

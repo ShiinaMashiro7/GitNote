@@ -33,6 +33,11 @@
     <string name="author_cached_stale">内容可能不是最新，已显示缓存仓库</string>
     <string name="author_cached_timeout">刷新超时，已显示缓存仓库</string>
     <string name="author_error_offline">当前离线，暂无缓存仓库</string>
+    <string name="author_error_not_found">找不到该 GitHub 用户或其公开仓库。</string>
+    <string name="author_error_unauthorized">GitHub 未接受当前登录凭证。请到「我的」重新连接。</string>
+    <string name="author_error_rate_limited">GitHub 请求额度已用完。请稍后重试，或连接 GitHub 账号获取更高额度。</string>
+    <string name="author_error_forbidden">GitHub 拒绝了本次请求（403）。公开作者页支持游客访问，请检查网络或代理后重试。</string>
+    <string name="author_cached_with_reason">正在显示缓存仓库。%1$s</string>
 
     <!-- 项目详情（detail_ 前缀） -->
     <string name="detail_title">项目详情</string>

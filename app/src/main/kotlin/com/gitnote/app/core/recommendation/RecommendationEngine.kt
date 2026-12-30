@@ -117,7 +117,7 @@ object RecommendationEngine {
   fun activeTypes(profile: RecommendationProfile): List<DiscoverCategory> =
     profile.typeWeights.entries
       .filter { it.value > 0.0 }
-      .sortedWith(compareByDescending<Map.Entry<DiscoverCategory, Double>> { it.value }.thenBy { it.key.ordinal })
+      .sortedWith(compareByDescending<Map.Entry<DiscoverCategory, Double>> { it.value }.thenBy { DiscoverCategory.entries.indexOf(it.key) })
       .map { it.key }
 
   /**
@@ -196,14 +196,20 @@ object RecommendationEngine {
             topic != null && topic in topics
           }
           .maxWithOrNull(
-            compareBy<DiscoverCategory> { profile.typeWeights[it] ?: 0.0 }.thenBy { -it.ordinal },
+            compareBy<DiscoverCategory> { profile.typeWeights[it] ?: 0.0 }.thenBy { -DiscoverCategory.entries.indexOf(it) },
           )
       }
     return type?.let(RecommendationReason::Category) ?: RecommendationReason.Explore
   }
 
-  fun typeCategories(): List<DiscoverCategory> =
-    DiscoverCategory.entries.filter { it != DiscoverCategory.FOR_YOU }
+  fun typeCategories(): List<DiscoverCategory> = listOf(
+    DiscoverCategory.AI_TOOLS,
+    DiscoverCategory.PRODUCTIVITY,
+    DiscoverCategory.LIFESTYLE,
+    DiscoverCategory.DESIGN,
+    DiscoverCategory.DEVELOPMENT,
+    DiscoverCategory.FUN,
+  )
 
   private fun score(
     repo: Repository,

@@ -7,20 +7,13 @@ import java.net.URISyntaxException
 import java.util.Locale
 
 /**
- * AI 设置的纯规则：目标语言白名单、表单校验。
+ * AI 服务表单校验规则。
  * 不依赖 Android 框架，便于本地单测。
  */
 object AiSettingsRules {
-  const val TARGET_LANGUAGE_ZH: String = "zh-CN"
-  const val TARGET_LANGUAGE_EN: String = "en"
-  val TARGET_LANGUAGES: List<String> = listOf(TARGET_LANGUAGE_ZH, TARGET_LANGUAGE_EN)
-  const val DEFAULT_TARGET_LANGUAGE: String = TARGET_LANGUAGE_ZH
   const val MODEL_MAX_LENGTH: Int = 100
   const val BASE_URL_MAX_LENGTH: Int = 2048
 
-  /** 只接受白名单语言；其它值回退到默认 zh-CN。 */
-  fun normalizeTargetLanguage(value: String): String =
-    value.trim().takeIf { it in TARGET_LANGUAGES } ?: DEFAULT_TARGET_LANGUAGE
 }
 
 enum class AiSettingsFieldError {
@@ -127,7 +120,6 @@ data class AiSettingsUiState(
   val loaded: Boolean = false,
   val baseUrl: String = AppSettings.DEFAULT_BASE_URL,
   val model: String = AppSettings.DEFAULT_MODEL,
-  val targetLanguage: String = AiSettingsRules.DEFAULT_TARGET_LANGUAGE,
   val apiKeyInput: String = "",
   val keyConfigured: Boolean = false,
   val busy: AiSettingsBusy = AiSettingsBusy.None,
@@ -170,8 +162,6 @@ sealed interface AiSettingsAction {
 
   data class ModelChanged(val value: String) : AiSettingsAction
 
-  data class TargetLanguageChanged(val value: String) : AiSettingsAction
-
   data class ApiKeyChanged(val value: String) : AiSettingsAction
 
   data object SaveRequested : AiSettingsAction
@@ -212,7 +202,6 @@ fun reduceAiSettings(state: AiSettingsUiState, action: AiSettingsAction): AiSett
           loaded = true,
           baseUrl = settings.baseUrl,
           model = settings.model,
-          targetLanguage = AiSettingsRules.normalizeTargetLanguage(settings.targetLanguage),
           keyConfigured = settings.keyConfigured,
         )
       } else {
@@ -240,12 +229,6 @@ fun reduceAiSettings(state: AiSettingsUiState, action: AiSettingsAction): AiSett
         feedback = null,
         modelsError = null,
         modelPickerOpen = false,
-      )
-
-    is AiSettingsAction.TargetLanguageChanged ->
-      state.copy(
-        targetLanguage = AiSettingsRules.normalizeTargetLanguage(action.value),
-        feedback = null,
       )
 
     is AiSettingsAction.ApiKeyChanged ->

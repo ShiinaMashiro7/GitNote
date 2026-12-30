@@ -11,6 +11,7 @@ on:
   push:
     tags:
       - 'v*'
+      - '[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: write
@@ -42,12 +43,9 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.GITNOTE_RELEASE_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          case "$RELEASE_TAG" in
-            v*) version="${RELEASE_TAG#v}" ;;
-            *) echo "Tag must start with v: $RELEASE_TAG" >&2; exit 1 ;;
-          esac
+          version="${RELEASE_TAG#v}"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Tag must look like vMAJOR.MINOR.PATCH: $RELEASE_TAG" >&2
+            echo "Tag must look like MAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH: $RELEASE_TAG" >&2
             exit 1
           fi
           IFS=. read -r major minor patch <<< "$version"
@@ -129,7 +127,12 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
           set -euo pipefail
+          notes=(--generate-notes)
+          if [[ "$(git cat-file -t "refs/tags/$RELEASE_TAG")" == tag ]]; then
+            notes=(--notes-from-tag)
+          fi
           gh release create "$RELEASE_TAG" release-assets/*.apk release-assets/SHA256SUMS \
             --title "GitNote v${VERSION_NAME}" \
-            --generate-notes \
+            --verify-tag \
+            "${notes[@]}" \
             --latest

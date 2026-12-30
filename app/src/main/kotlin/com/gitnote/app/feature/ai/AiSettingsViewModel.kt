@@ -50,10 +50,6 @@ class AiSettingsViewModel(
     _state.update { reduceAiSettings(it, AiSettingsAction.ModelChanged(value)) }
   }
 
-  fun onTargetLanguageChange(value: String) {
-    _state.update { reduceAiSettings(it, AiSettingsAction.TargetLanguageChanged(value)) }
-  }
-
   fun onApiKeyChange(value: String) {
     _state.update { reduceAiSettings(it, AiSettingsAction.ApiKeyChanged(value)) }
   }
@@ -110,7 +106,7 @@ class AiSettingsViewModel(
     }
   }
 
-  fun save() {
+  fun save(onSaved: () -> Unit = {}) {
     val snapshot = _state.value
     if (!snapshot.loaded || snapshot.busy != AiSettingsBusy.None) return
     val errors = validateAiSettingsForm(baseUrl = snapshot.baseUrl, model = snapshot.model)
@@ -120,23 +116,24 @@ class AiSettingsViewModel(
     }
     val baseUrl = snapshot.baseUrl.trim()
     val model = snapshot.model.trim()
-    val targetLanguage = AiSettingsRules.normalizeTargetLanguage(snapshot.targetLanguage)
     // 新 Key 只取本次输入并 trim；不读取、不记录任何已保存的 Key。
     val newKey = snapshot.apiKeyInput.trim()
     _state.update { reduceAiSettings(it, AiSettingsAction.SaveRequested) }
     if (_state.value.busy != AiSettingsBusy.Saving) return
     viewModelScope.launch {
-      when (val configResult = runAiCall { repository.saveAiConfig(baseUrl, model, targetLanguage) }) {
+      when (val configResult = runAiCall { repository.saveAiConfig(baseUrl, model) }) {
         is AppResult.Failure ->
           _state.update { reduceAiSettings(it, AiSettingsAction.SaveFailed(configResult.error)) }
 
         is AppResult.Success -> {
           if (newKey.isNotEmpty()) {
             when (val keyResult = runAiCall { repository.setAiKey(newKey) }) {
-              is AppResult.Success ->
+              is AppResult.Success -> {
                 _state.update {
                   reduceAiSettings(it, AiSettingsAction.SaveSucceeded(keySaved = true))
                 }
+                onSaved()
+              }
               is AppResult.Failure ->
                 _state.update {
                   reduceAiSettings(it, AiSettingsAction.SaveFailed(keyResult.error))
@@ -146,6 +143,7 @@ class AiSettingsViewModel(
             _state.update {
               reduceAiSettings(it, AiSettingsAction.SaveSucceeded(keySaved = false))
             }
+            onSaved()
           }
         }
       }

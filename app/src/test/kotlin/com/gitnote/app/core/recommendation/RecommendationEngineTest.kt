@@ -182,9 +182,9 @@ class RecommendationEngineTest {
   @Test
   fun `discover scopes are internal unique queries and every base query contains its type topic`() {
     val queries = DiscoverCategory.entries.map { FeedQueries.discoverQuery(it) }
-    assertEquals(7, queries.toSet().size)
-    DiscoverCategory.entries.forEach { category ->
-      assertTrue(queries[category.ordinal].startsWith(FeedQueries.RECOMMEND_QUERY_PREFIX))
+    assertEquals(DiscoverCategory.entries.size, queries.toSet().size)
+    DiscoverCategory.entries.forEachIndexed { index, category ->
+      assertTrue(queries[index].startsWith(FeedQueries.RECOMMEND_QUERY_PREFIX))
       assertEquals(category, FeedQueries.discoverCategoryFor(FeedQueries.discoverQuery(category)))
       if (category == DiscoverCategory.FOR_YOU) {
         assertNull(FeedQueries.discoverTopic(category))
@@ -211,6 +211,17 @@ class RecommendationEngineTest {
       assertNull(FeedQueries.discoverCategoryFor(nextBatch))
       assertNull(FeedQueries.discoverNextBatchCategoryFor(FeedQueries.discoverQuery(category)))
     }
+  }
+
+  @Test
+  fun `custom category uses the normalized English topic in GitHub queries`() {
+    val tag = checkNotNull(DiscoverCategory.custom("计算机视觉", " Computer-Vision "))
+    assertEquals("计算机视觉", tag.customLabel)
+    assertEquals("topic:computer-vision archived:false fork:false", FeedQueries.discoverBaseQuery(tag))
+    assertEquals(tag, FeedQueries.discoverCategoryFor(FeedQueries.discoverQuery(tag), listOf(tag)))
+    assertEquals(tag, FeedQueries.discoverNextBatchCategoryFor(FeedQueries.discoverNextBatchQuery(tag), listOf(tag)))
+    assertNull(DiscoverCategory.custom("计算机视觉", "计算机视觉"))
+    assertNull(DiscoverCategory.custom("计算机视觉", "vision stars:>1"))
   }
 
   @Test

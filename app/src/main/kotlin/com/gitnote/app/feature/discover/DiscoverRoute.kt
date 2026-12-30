@@ -2,6 +2,7 @@ package com.gitnote.app.feature.discover
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,8 +27,13 @@ fun DiscoverRoute(
 ) {
   val viewModel: DiscoverViewModel = viewModel(factory = DiscoverViewModel.factory(repository))
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val customTags by remember(repository) { repository.observeCustomTags() }
+    .collectAsStateWithLifecycle(initialValue = emptyList())
   DiscoverScreen(
     state = state,
+    customTags = customTags,
+    onAddCustomTag = repository::addCustomTag,
+    onTranslateTag = repository::translateDiscoverTag,
     onCategoryClick = viewModel::selectCategory,
     onSearchClick = onSearchClick,
     onRefresh = viewModel::onPullRefresh,

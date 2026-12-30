@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="feed_back_to_top">回到顶部</string>
     <!-- 发现分类 -->
     <string name="feed_category_for_you">推荐</string>
     <string name="feed_category_ai_tools">AI 工具</string>
@@ -8,6 +9,27 @@
     <string name="feed_category_design">设计</string>
     <string name="feed_category_development">开发</string>
     <string name="feed_category_fun">趣味</string>
+    <string name="feed_category_android">Android</string>
+    <string name="feed_category_ios">iOS</string>
+    <string name="feed_category_web">网页前端</string>
+    <string name="feed_category_backend">后端</string>
+    <string name="feed_category_desktop">桌面应用</string>
+    <string name="feed_category_automation">自动化</string>
+    <string name="feed_category_llm">大模型</string>
+    <string name="feed_category_machine_learning">机器学习</string>
+    <string name="feed_category_data_analysis">数据分析</string>
+    <string name="feed_category_visualization">可视化</string>
+    <string name="feed_category_self_hosted">自托管</string>
+    <string name="feed_category_open_data">开放数据</string>
+    <string name="feed_category_education">教育</string>
+    <string name="feed_category_game">游戏开发</string>
+    <string name="feed_category_music">音乐</string>
+    <string name="feed_category_photography">摄影</string>
+    <string name="feed_category_maps">地图</string>
+    <string name="feed_category_accessibility">无障碍</string>
+    <string name="feed_category_note_taking">笔记</string>
+    <string name="feed_category_networking">网络</string>
+    <string name="feed_category_smart_home">智能家居</string>
 
     <!-- 热门时间范围、来源与筛选 -->
     <string name="feed_period_today">今天</string>

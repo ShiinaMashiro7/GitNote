@@ -10,6 +10,19 @@
     <string name="onboarding_start_as_guest">以游客身份开始</string>
     <string name="onboarding_connect_github">连接 GitHub</string>
     <string name="onboarding_art_description">雪山与森林的蓝色风景插画</string>
+    <string name="onboarding_progress">%1$d / %2$d</string>
+    <string name="onboarding_interests">你对哪些项目感兴趣？</string>
+    <string name="onboarding_interests_hint">最多选 4 项。留空时使用综合推荐。</string>
+    <string name="onboarding_more_topics">更多主题</string>
+    <string name="onboarding_history">浏览历史</string>
+    <string name="onboarding_history_hint">开启后，最近看过的项目会保存在本机，并用于推荐。</string>
+    <string name="onboarding_github_hint">连接账号后可同步 GitHub Star，也可以先以游客身份浏览。</string>
+    <string name="onboarding_continue">继续</string>
+    <string name="onboarding_save_continue">保存并继续</string>
+    <string name="onboarding_skip_ai">稍后配置</string>
+    <string name="onboarding_use_defaults">使用默认设置</string>
+    <string name="onboarding_explore">开始探索</string>
+    <string name="onboarding_save_failed">设置保存失败，请重试。</string>
 
     <string name="discover_title">发现</string>
     <string name="discover_placeholder">发现页将在下一阶段接入。</string>

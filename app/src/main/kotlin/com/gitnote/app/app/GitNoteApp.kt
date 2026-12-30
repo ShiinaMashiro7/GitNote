@@ -15,7 +15,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -51,7 +50,6 @@ import com.gitnote.app.feature.profile.ProfileRoute
 import com.gitnote.app.feature.settings.NetworkSettingsRoute
 import com.gitnote.app.feature.settings.TranslationSettingsRoute
 import com.gitnote.app.feature.search.SearchRoute
-import kotlinx.coroutines.launch
 
 /**
  * 应用根：决定显示新手引导还是主导航；主导航使用类型安全路由。
@@ -72,7 +70,6 @@ fun GitNoteApp(container: AppContainer? = null) {
   val settings by
     repository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
   var openAuthAfterOnboarding by rememberSaveable { mutableStateOf(false) }
-  val scope = rememberCoroutineScope()
 
   // debug 日志：应用根统一收集事件；开关设置变化时同步到进程内日志总线（release 永远关闭）。
   LaunchedEffect(Unit) {
@@ -95,13 +92,9 @@ fun GitNoteApp(container: AppContainer? = null) {
         current == null -> Box(Modifier.fillMaxSize())
         !current.onboardingCompleted ->
           OnboardingScreen(
-            onStartAsGuest = {
-              scope.launch { repository.setOnboardingCompleted(true) }
-            },
-            onConnectGitHub = {
-              openAuthAfterOnboarding = true
-              scope.launch { repository.setOnboardingCompleted(true) }
-            },
+            repository = repository,
+            settings = current,
+            onAuthRequested = { openAuthAfterOnboarding = it },
           )
         else ->
           MainShell(

@@ -51,7 +51,6 @@ class ProfileViewModelTest {
         saved.value = listOf(testCard(1), testCard(2))
         history.value = listOf(testHistory(1), testHistory(2), testHistory(3))
         hidden.value = listOf(testCard(4))
-        starred.value = listOf(testCard(5), testCard(6), testCard(7), testCard(8))
         settings.value =
           AppSettings(recordHistory = false, model = "deepseek-chat", keyConfigured = true)
         statsResult =
@@ -73,7 +72,6 @@ class ProfileViewModelTest {
     assertEquals(2, state.savedCount)
     assertEquals(3, state.historyCount)
     assertEquals(1, state.hiddenCount)
-    assertEquals(4, state.starCount)
     assertEquals(5, state.aiCacheCount)
     assertEquals("deepseek-chat", state.settings.model)
     assertFalse(state.settings.recordHistory)
@@ -419,7 +417,6 @@ private class ProfileFakeRepository : FakeGitNoteRepository() {
   val history = MutableStateFlow<List<HistoryItem>>(emptyList())
   val settings = MutableStateFlow(AppSettings())
   val hidden = MutableStateFlow<List<RepoCard>>(emptyList())
-  val starred = MutableStateFlow<List<RepoCard>>(emptyList())
 
   var statsResult: AppResult<CacheStats> = AppResult.Success(CacheStats())
   var statsCalls = 0
@@ -446,7 +443,6 @@ private class ProfileFakeRepository : FakeGitNoteRepository() {
 
   override fun observeHiddenRepos(): Flow<List<RepoCard>> = hidden
 
-  override fun observeStarRepos(): Flow<List<RepoCard>> = starred
 
   override suspend fun cacheStats(): AppResult<CacheStats> {
     statsCalls++

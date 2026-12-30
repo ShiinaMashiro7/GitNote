@@ -137,7 +137,6 @@ open class FakeGitNoteRepository : GitNoteRepository {
   override suspend fun saveAiConfig(
     baseUrl: String,
     model: String,
-    targetLanguage: String,
   ): AppResult<Unit> = notStubbed("saveAiConfig")
 
   override suspend fun setAiKey(apiKey: String): AppResult<Unit> = notStubbed("setAiKey")

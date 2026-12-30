@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,7 +95,13 @@ fun BottomNavBar(
             Modifier
               .weight(1f)
               .fillMaxHeight()
-              .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(tab) }),
+              .selectable(
+                selected = isSelected,
+                interactionSource = null,
+                indication = ripple(bounded = false, radius = 22.dp),
+                role = Role.Tab,
+                onClick = { onSelect(tab) },
+              ),
           contentAlignment = Alignment.Center,
         ) {
           Box(contentAlignment = Alignment.Center) {
@@ -109,7 +116,7 @@ fun BottomNavBar(
                 modifier =
                   Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 9.dp, y = (-3).dp)
+                    .offset(x = 6.dp, y = (-3).dp)
                     .defaultMinSize(minWidth = 17.dp, minHeight = 15.dp)
                     .border(width = 1.5.dp, color = GitNoteSurface, shape = RoundedCornerShape(percent = 50))
                     .background(GitNoteRed, RoundedCornerShape(percent = 50))

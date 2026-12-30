@@ -5,17 +5,6 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-/** 发现分类的稳定标识；显示文案由 UI 资源负责。 */
-enum class DiscoverCategory(val key: String) {
-  FOR_YOU("for_you"),
-  AI_TOOLS("ai_tools"),
-  PRODUCTIVITY("productivity"),
-  LIFESTYLE("lifestyle"),
-  DESIGN("design"),
-  DEVELOPMENT("development"),
-  FUN("fun"),
-}
-
 enum class HotPeriod(val key: String) {
   TODAY("today"),
   WEEK("week"),
@@ -41,19 +30,9 @@ object FeedQueries {
   const val PER_PAGE = 24
   const val MAX_PAGES = 42 // GitHub Search 最多返回 1000 条，24 条/页时最多约 42 页
 
-  /**
-   * 发现页的安全上限，不是产品上的累计上限：4 个 type × GitHub 每 type 最多 1000 条结果
-   * ≈ 42 页/type × 4 = 168 页。页面会一直追加加载，直到各 type 没有下一页；用户可无限滚动
-   * （实际受 GitHub 每查询 1000 条限制），下拉刷新会重新开始累计。
-   */
-  const val DISCOVER_MAX_LOADED_PAGES = 168
-
   /** 设置里的“喜好”最多选择的类型数；推荐每次最多同时使用 4 个 type。 */
   const val MAX_PREFERRED_INTERESTS = 4
   const val MAX_RECOMMENDATION_TYPES = 4
-
-  /** 主页频道数组的上限（不含始终固定的“推荐”）。 */
-  const val MAX_HOME_CHANNELS = 4
 
   /** 冷启动没有画像、也未设置喜好时的默认推荐类型。 */
   val DEFAULT_RECOMMENDATION_TYPES: List<DiscoverCategory> =
@@ -68,7 +47,7 @@ object FeedQueries {
   val DEFAULT_HOME_CHANNELS: List<DiscoverCategory> = DEFAULT_RECOMMENDATION_TYPES
 
   /**
-   * 发现页的内部查询命名空间。7 个分类（含“推荐”）都走推荐会话，不再把真实 GitHub
+   * 发现页的内部查询命名空间。频道和“推荐”都走推荐会话，不再把真实 GitHub
    * 查询文本当作缓存键；实际请求由 [discoverBaseQuery] 生成，并始终带 type 的 topic 条件。
    */
   const val RECOMMEND_QUERY_PREFIX = "gitnote:recommend:"
@@ -77,11 +56,11 @@ object FeedQueries {
   fun discoverQuery(category: DiscoverCategory): String = "$RECOMMEND_QUERY_PREFIX${category.key}"
 
   /** 把发现页内部查询还原为分类；不是推荐会话的内部查询时返回 null。 */
-  fun discoverCategoryFor(query: String): DiscoverCategory? {
+  fun discoverCategoryFor(query: String, customTags: List<DiscoverCategory> = emptyList()): DiscoverCategory? {
     val normalized = CacheKeys.normalizeQuery(query)
     if (!normalized.startsWith(RECOMMEND_QUERY_PREFIX)) return null
     val key = normalized.removePrefix(RECOMMEND_QUERY_PREFIX)
-    return DiscoverCategory.entries.firstOrNull { it.key == key }
+    return discoverCategoryByKey(key, customTags)
   }
 
   private const val RECOMMEND_NEXT_SEGMENT = "next:"
@@ -94,41 +73,25 @@ object FeedQueries {
     "$RECOMMEND_QUERY_PREFIX$RECOMMEND_NEXT_SEGMENT${category.key}"
 
   /** 把“取下一批”的内部查询还原为分类；普通刷新查询返回 null。 */
-  fun discoverNextBatchCategoryFor(query: String): DiscoverCategory? {
+  fun discoverNextBatchCategoryFor(query: String, customTags: List<DiscoverCategory> = emptyList()): DiscoverCategory? {
     val normalized = CacheKeys.normalizeQuery(query)
     val rest = normalized.removePrefix(RECOMMEND_QUERY_PREFIX)
     if (normalized == rest || !rest.startsWith(RECOMMEND_NEXT_SEGMENT)) return null
     val key = rest.removePrefix(RECOMMEND_NEXT_SEGMENT)
-    return DiscoverCategory.entries.firstOrNull { it.key == key }
+    return discoverCategoryByKey(key, customTags)
   }
 
-  /** 内置 type 对应的 GitHub topic；“推荐”没有单一 topic，返回 null。 */
-  fun discoverTopic(category: DiscoverCategory): String? =
-    when (category) {
-      DiscoverCategory.FOR_YOU -> null
-      DiscoverCategory.AI_TOOLS -> "ai"
-      DiscoverCategory.PRODUCTIVITY -> "productivity"
-      DiscoverCategory.LIFESTYLE -> "lifestyle"
-      DiscoverCategory.DESIGN -> "design"
-      DiscoverCategory.DEVELOPMENT -> "developer-tools"
-      DiscoverCategory.FUN -> "fun"
-    }
+  fun discoverCategoryByKey(key: String, customTags: List<DiscoverCategory>): DiscoverCategory? =
+    DiscoverCategory.entries.firstOrNull { it.key == key } ?: customTags.firstOrNull { it.key == key }
+
+  fun discoverTopic(category: DiscoverCategory): String? = category.topic
 
   /**
    * 分类的星标下限；null 表示不设下限。
    * “生活”的 topic:lifestyle 在高星门槛下候选极少（实测 >50 星仅 6 条），因此配置为不限星标，
    * 由排序中的质量/新鲜度分量保证观感；不要在运行时补查其他 topic 或借用无关类型。
    */
-  fun discoverMinStars(category: DiscoverCategory): Int? =
-    when (category) {
-      DiscoverCategory.FOR_YOU -> null
-      DiscoverCategory.AI_TOOLS -> 200
-      DiscoverCategory.PRODUCTIVITY -> 100
-      DiscoverCategory.LIFESTYLE -> null
-      DiscoverCategory.DESIGN -> 100
-      DiscoverCategory.DEVELOPMENT -> 200
-      DiscoverCategory.FUN -> 50
-    }
+  fun discoverMinStars(category: DiscoverCategory): Int? = category.minStars
 
   /** 每个 type 的基础查询：type 的 topic 是必需条件，另加质量过滤；不会出现无 type 的查询。 */
   fun discoverBaseQuery(category: DiscoverCategory): String? {

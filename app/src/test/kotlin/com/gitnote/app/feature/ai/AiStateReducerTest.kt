@@ -380,7 +380,6 @@ class AiStateReducerTest {
     var state = AiSettingsUiState()
     state = reduceAiSettings(state, AiSettingsAction.SettingsLoaded(initial))
     assertTrue(state.loaded)
-    assertEquals("en", state.targetLanguage)
     assertTrue(state.keyConfigured)
     assertEquals("", state.apiKeyInput)
 
@@ -396,18 +395,6 @@ class AiStateReducerTest {
     assertEquals("https://example.com/v1", state.baseUrl)
     assertEquals("my-model", state.model)
     assertFalse(state.keyConfigured)
-  }
-
-  @Test
-  fun targetLanguageIsNormalizedToSupportedWhitelist() {
-    var state = AiSettingsUiState()
-    state = reduceAiSettings(state, AiSettingsAction.TargetLanguageChanged("en"))
-    assertEquals("en", state.targetLanguage)
-    state = reduceAiSettings(state, AiSettingsAction.TargetLanguageChanged("fr"))
-    assertEquals("zh-CN", state.targetLanguage)
-    state = reduceAiSettings(state, AiSettingsAction.TargetLanguageChanged("  en  "))
-    assertEquals("en", state.targetLanguage)
-    assertEquals("zh-CN", AiSettingsRules.normalizeTargetLanguage(""))
   }
 
   @Test

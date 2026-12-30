@@ -164,10 +164,9 @@ class DiscoverViewModelTest {
   val mainDispatcherRule = MainDispatcherRule()
 
   @Test
-  fun allSevenCategories_mapToDistinctQueriesAndBestMatchSort() {
-    assertEquals(7, DiscoverCategory.entries.size)
+  fun builtInCategories_mapToDistinctQueriesAndBestMatchSort() {
     val queries = DiscoverCategory.entries.map { FeedQueries.discoverQuery(it) }
-    assertEquals(7, queries.toSet().size)
+    assertEquals(DiscoverCategory.entries.size, queries.toSet().size)
     assertTrue(queries.all { it.isNotBlank() })
     DiscoverCategory.entries.forEach { category ->
       assertEquals(SearchSort.BEST_MATCH, FeedQueries.discoverSort(category))
@@ -345,6 +344,10 @@ class DiscoverViewModelTest {
     assertEquals(48, viewModel.state.value.cards.size)
     assertTrue(viewModel.state.value.cards.first { it.repo.id == 1L }.saved)
     assertTrue(viewModel.state.value.cards.any { it.repo.id == 48L })
+
+    firstPage.value = emptyList()
+    runCurrent()
+    assertEquals(48, viewModel.state.value.cards.size)
   }
 
   @Test
@@ -716,12 +719,17 @@ class DiscoverViewModelTest {
     assertEquals(FeedQueries.DEFAULT_HOME_CHANNELS, viewModel.state.value.homeChannels)
 
     val callsBeforeEdit = repo.refreshCalls.size
-    viewModel.setHomeChannels(listOf(DiscoverCategory.DESIGN, DiscoverCategory.AI_TOOLS))
-
-    assertEquals(
-      listOf(DiscoverCategory.DESIGN, DiscoverCategory.AI_TOOLS),
-      viewModel.state.value.homeChannels,
+    val allChannels = listOf(
+      DiscoverCategory.DESIGN,
+      DiscoverCategory.AI_TOOLS,
+      DiscoverCategory.FUN,
+      DiscoverCategory.PRODUCTIVITY,
+      DiscoverCategory.DEVELOPMENT,
+      DiscoverCategory.LIFESTYLE,
     )
+    viewModel.setHomeChannels(allChannels)
+
+    assertEquals(allChannels, viewModel.state.value.homeChannels)
     // 频道数组和喜好数组互不影响；在“推荐”页编辑频道也不会触发推荐重新取数。
     assertEquals(emptyList<DiscoverCategory>(), viewModel.state.value.selectedInterests)
     assertEquals(callsBeforeEdit, repo.refreshCalls.size)

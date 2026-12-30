@@ -249,10 +249,11 @@ data class AppSettings(
    */
   val selectedInterests: List<DiscoverCategory> = emptyList(),
   /**
-   * 主页顶部显示的频道（有序、不含永远固定的“推荐”）。最多 4 个；可在主页 tab 末尾的“编辑”里调整。
+   * 主页顶部显示的频道（有序、不含永远固定的“推荐”），可在频道管理中调整。
    * 为空时主页只显示“推荐”。它只控制 tab 可见性和顺序，不影响推荐算法的类型范围/权重。
    */
   val homeChannels: List<DiscoverCategory> = FeedQueries.DEFAULT_HOME_CHANNELS,
+  val customTags: List<DiscoverCategory> = emptyList(),
 ) {
   val provider: String
     get() = if (baseUrl.trim().trimEnd('/').lowercase() == "https://api.deepseek.com") "deepseek" else "custom"

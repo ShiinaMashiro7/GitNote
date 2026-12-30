@@ -200,7 +200,7 @@ class DefaultGitNoteRepository(
 
   override fun observeFeed(query: String, sort: SearchSort, page: Int): Flow<List<RepoCard>> {
     val reasons =
-      if (FeedQueries.discoverCategoryFor(query) != null) recommendationReasons
+      if (query.startsWith(FeedQueries.RECOMMEND_QUERY_PREFIX)) recommendationReasons
       else flowOf(emptyMap())
     return observeCards(feedDao.observeFeed(feedKey(query, sort, page)), reasons)
   }
@@ -212,18 +212,24 @@ class DefaultGitNoteRepository(
     force: Boolean,
   ): AppResult<PageResult> {
     val normalized = normalizeFeedQuery(query) ?: return failure(AppError.Validation("搜索条件无效"))
-    val nextBatchCategory = FeedQueries.discoverNextBatchCategoryFor(normalized)
+    val customTags = if (normalized.startsWith(FeedQueries.RECOMMEND_QUERY_PREFIX) &&
+      "custom:" in normalized
+    ) settingsStore.settings.first().customTags else emptyList()
+    val nextBatchCategory = FeedQueries.discoverNextBatchCategoryFor(normalized, customTags)
     if (nextBatchCategory != null) {
       if (page != 1) return failure(AppError.Validation("页码无效"))
       // 展示端始终观察普通 discoverQuery 的缓存键；next 只是动作命名空间，不能写进缓存键。
       return nextRecommendationBatch(nextBatchCategory, FeedQueries.discoverQuery(nextBatchCategory), sort)
     }
-    val recommendCategory = FeedQueries.discoverCategoryFor(normalized)
+    val recommendCategory = FeedQueries.discoverCategoryFor(normalized, customTags)
     if (recommendCategory != null) {
-      if (page !in 1..FeedQueries.DISCOVER_MAX_LOADED_PAGES) {
+      if (page < 1) {
         return failure(AppError.Validation("页码无效"))
       }
       return refreshRecommendationFeed(recommendCategory, normalized, sort, page, force)
+    }
+    if (normalized.startsWith(FeedQueries.RECOMMEND_QUERY_PREFIX)) {
+      return failure(AppError.Validation("频道不可用"))
     }
     if (page !in 1..FeedQueries.maxPages(StorageDefaults.SEARCH_PER_PAGE)) {
       return failure(AppError.Validation("页码无效"))
@@ -312,7 +318,7 @@ class DefaultGitNoteRepository(
           if (current == null) {
             page == 1
           } else {
-            current.expiresAt > now && page in current.firstPage..lastServedPage
+            page in current.firstPage..lastServedPage
           }
       if (canReuseDiskPage) {
         val cacheKey = recommendationCacheKey(category, normalized, sort, page)
@@ -335,10 +341,8 @@ class DefaultGitNoteRepository(
       val needNew =
         force ||
           current == null ||
-          current.expiresAt <= now ||
-          page < current.firstPage ||
-          page <= current.firstPage + current.servedPages - 1
-      // 加载更多需要新会话（进程重启 / 会话过期）时，不回头重写已经展示的第 1..N 页：
+          page < current.firstPage
+      // 续接需要新会话时，排除已经展示过的仓库，再从请求页开始写入。
       // 新会话从请求的这一页开始编号，只把新的一页写到 N+1；同时把当前已展示的仓库硬排除，
       // 避免新会话的候选与前面的列表重复。
       val startPage = if (needNew && !force && page > 1) page else 1
@@ -361,26 +365,22 @@ class DefaultGitNoteRepository(
         } else {
           current
         }
-      var last: PageResult? = null
-      while (session.firstPage + session.servedPages <= page) {
-        val nextPage = session.firstPage + session.servedPages
-        when (val result = serveRecommendationPage(session, nextPage, normalized, sort, now)) {
-          is AppResult.Failure -> return@safely result
-          is AppResult.Success -> last = result.value
-        }
-      }
+      val nextPage = session.firstPage + session.servedPages
+      if (page < nextPage) return@safely AppResult.Success(cachedRecommendationResult(session, page))
+      if (page != nextPage) return@safely failure(AppError.Validation("请按顺序加载推荐"))
+      val result = serveRecommendationPage(session, page, normalized, sort, now)
+      if (result is AppResult.Failure) return@safely result
       if (needNew) {
         recommendationSessions[category] = session
         recommendationScopeDirty.remove(category)
       }
       if (force) lastManualRecommendationRefreshAt = now
-      AppResult.Success(last ?: cachedRecommendationResult(session, page))
+      result
     }
   }
 
   /**
-   * 下拉刷新取下一批：不改写画像、不开始新会话。已有会话时优先消费候选池里的剩余缓存并把下一批写回第 1 页；
-   * 缓存为空时才补取 type 下一页；全部翻完或没有可用会话时，才回退为一次新会话并受手动刷新冷却约束。
+   * 下拉刷新取下一页候选并替换第 1 页。没有内存会话时先排除已经展示的缓存首页。
    */
   private suspend fun nextRecommendationBatch(
     category: DiscoverCategory,
@@ -390,53 +390,18 @@ class DefaultGitNoteRepository(
     safely {
       val now = timeProvider.now()
       val current = recommendationSessions[category]
-      if (current == null || current.expiresAt <= now) {
-        return@safely startRecommendationSession(category, normalized, sort, now, current)
+      if (current == null) {
+        val shown = visibleRecommendationIds(category, normalized, sort, beforePage = 2)
+        val session = createRecommendationSession(category, now, penalizedIds = emptySet(), extraExcludedIds = shown)
+        val result = serveRecommendationPage(session, 1, normalized, sort, now, replaceCurrentPage = true)
+        if (result is AppResult.Success) {
+          recommendationSessions[category] = session
+          recommendationScopeDirty.remove(category)
+        }
+        return@safely result
       }
-      // 缓存优先：替换当前第 1 页；已展示过的仓库仍在 knownIds/servedIds 中，不会再次出现。
-      val result = serveRecommendationPage(current, 1, normalized, sort, now, replaceCurrentPage = true)
-      if (result is AppResult.Success) return@safely result
-      val error = (result as AppResult.Failure).error
-      if (error is AppError.Validation && error.reason == RECOMMEND_NO_MORE) {
-        // 当前会话的缓存与所有 type 的后续页都已用完，才允许为下拉刷新重建会话（受冷却约束）。
-        return@safely startRecommendationSession(category, normalized, sort, now, current)
-      }
-      result
+      serveRecommendationPage(current, 1, normalized, sort, now, replaceCurrentPage = true)
     }
-  }
-
-  /** 只有明确需要联网时才调用：开始一个新会话并写回第 1 页，受手动刷新冷却约束。 */
-  private suspend fun startRecommendationSession(
-    category: DiscoverCategory,
-    normalized: String,
-    sort: SearchSort,
-    now: Long,
-    previous: RecommendationSession?,
-  ): AppResult<PageResult> {
-    if (
-      lastManualRecommendationRefreshAt > 0L &&
-        now - lastManualRecommendationRefreshAt < RECOMMEND_MANUAL_REFRESH_COOLDOWN_MS
-    ) {
-      return failure(
-        AppError.RateLimited(
-          resetAt = now + RECOMMEND_MANUAL_REFRESH_COOLDOWN_MS,
-          detail = "推荐刷新过于频繁",
-        ),
-      )
-    }
-    val session =
-      createRecommendationSession(category, now, penalizedIds = previous?.servedIds.orEmpty())
-    var last: PageResult? = null
-    while (session.servedPages < 1) {
-      when (val result = serveRecommendationPage(session, 1, normalized, sort, now)) {
-        is AppResult.Failure -> return result
-        is AppResult.Success -> last = result.value
-      }
-    }
-    recommendationSessions[category] = session
-    recommendationScopeDirty.remove(category)
-    lastManualRecommendationRefreshAt = now
-    return AppResult.Success(last ?: cachedRecommendationResult(session, 1))
   }
 
   /**
@@ -444,13 +409,14 @@ class DefaultGitNoteRepository(
    * 同时把受影响的分类标记为 dirty：旧磁盘页缓存也不能被直接复用（至少“推荐”在兴趣变化后必须重建）。
    */
   private suspend fun clearRecommendationSessions(
-    dirtyCategories: Set<DiscoverCategory> = DiscoverCategory.entries.toSet(),
+    dirtyCategories: Set<DiscoverCategory>? = null,
     clearReasons: Boolean = true,
   ) {
     recommendationMutex.withLock {
-      recommendationSessions.clear()
+      val affected = dirtyCategories ?: (DiscoverCategory.entries + recommendationSessions.keys).toSet()
+      recommendationSessions.keys.removeAll(affected)
       if (clearReasons) recommendationReasons.value = emptyMap()
-      recommendationScopeDirty += dirtyCategories
+      recommendationScopeDirty += affected
       lastManualRecommendationRefreshAt = 0L
     }
   }
@@ -485,10 +451,16 @@ class DefaultGitNoteRepository(
     val missing = rows.filter { it.repo.repoId !in existing }
     if (missing.isEmpty()) return
     val profile = loadRecommendationDataset(now).profile
+    val interests = if (category == DiscoverCategory.FOR_YOU) {
+      settingsStore.settings.first().selectedInterests
+    } else {
+      emptyList()
+    }
     val labels =
       missing.associate { row ->
         val repo = row.repo.toRepository()
-        repo.id to RecommendationEngine.reasonFor(repo, profile, category)
+        val source = interests.firstOrNull { it.topic in repo.topics } ?: category
+        repo.id to RecommendationEngine.reasonFor(repo, profile, source)
       }
     recommendationReasons.update { it + labels }
   }
@@ -528,13 +500,8 @@ class DefaultGitNoteRepository(
       types = types.map { RecommendationTypeState(it) },
       excludedIds = dataset.excludedIds + extraExcludedIds,
       penalizedIds = penalizedIds,
-      createdAt = now,
-      expiresAt = now + RECOMMEND_SESSION_TTL_MS,
     ).also {
       it.firstPage = firstPage
-      // 续接新会话会硬排除已展示的仓库；首屏候选被排除一部分不代表这个 type 已经耗尽，
-      // 只要 GitHub 返回的是满页且还有下一页，就继续往后翻，直到真正没有更多结果。
-      it.continuePastFiltered = extraExcludedIds.isNotEmpty()
     }
   }
 
@@ -611,85 +578,43 @@ class DefaultGitNoteRepository(
   ): AppResult<PageResult> {
     val perPage = StorageDefaults.SEARCH_PER_PAGE
     val quotas = recommendationQuotas(session.types.size, perPage)
-    // 缓存优先：只要候选池（按 8 页装填的原始候选队列）里还有任何未消费的候选，就绝不联网补取。
-    // 只有队列完全为空时，才为每个 type 装填下一批：每类目标 = 每页配额 × 8 页（接口每页最多 100 条，
-    // 单一 type 的 192 条会拆成两次 96 条的请求）。每次取页时再按配额/画像临时拼接成 24 条。
-    if (session.types.sumOf { it.buffer.size } == 0) {
-      when (val fetched = fetchRecommendationBatch(session, quotas, now)) {
-        is AppResult.Failure -> return fetched
-        is AppResult.Success -> Unit
-      }
-    }
     val selected = ArrayList<Repository>(perPage)
-    val selectedIds = HashSet<Long>()
     val sourceCategories = HashMap<Long, DiscoverCategory>()
-    // 每个 type 先取自己的配额，避免热门 type 占满推荐页。
-    for ((index, type) in session.types.withIndex()) {
-      val limit = quotas[index]
-      if (limit <= 0) continue
-      val ranked = RecommendationEngine.rank(type.buffer, session.profile, now, session.penalizedIds)
-      var taken = 0
-      for (repo in ranked) {
-        if (taken >= limit || selected.size >= perPage) break
-        if (selectedIds.add(repo.id)) {
-          selected += repo
-          sourceCategories[repo.id] = type.category
-          type.buffer.removeAll { it.id == repo.id }
-          taken++
-        }
-      }
+    val counts = IntArray(session.types.size)
+    fun select(repo: Repository, typeIndex: Int) {
+      selected += repo
+      counts[typeIndex]++
+      sourceCategories[repo.id] = session.types[typeIndex].category
     }
-    // 某些 type 稀疏时，用其他 type 的剩余候选补足本页。
-    if (selected.size < perPage) {
-      val leftovers = session.types.flatMap { it.buffer }
-      val ranked = RecommendationEngine.rank(leftovers, session.profile, now, session.penalizedIds)
-      for (repo in ranked) {
-        if (selected.size >= perPage) break
-        if (selectedIds.add(repo.id)) {
-          selected += repo
-          for (type in session.types) {
-            if (type.buffer.removeAll { it.id == repo.id }) sourceCategories[repo.id] = type.category
-          }
-        }
-      }
-    }
-    // 本页还不足 24 条且仍有 type 没取完时，继续向未耗尽的 type 装填下一批候选并临时补齐；
-    // 只有所有 type 都真正耗尽，最后才会输出不足 24 条的尾页。避免 sparse type 让页面提前变成半页。
-    var topUpRounds = 0
-    while (
-      selected.size < perPage &&
-        session.types.any { !it.exhausted } &&
-        topUpRounds < MAX_PAGE_TOP_UP_BATCHES
-    ) {
-      topUpRounds++
-      if (session.types.sumOf { it.buffer.size } == 0) {
+    // 写入成功后才从队列移除候选。补取或写库失败时，本次选中的仓库仍可供重试。
+    while (selected.size < perPage) {
+      if (session.types.none { type -> type.buffer.any { it.id !in sourceCategories } }) {
+        if (session.types.all { it.exhausted }) break
         when (val fetched = fetchRecommendationBatch(session, quotas, now)) {
           is AppResult.Failure -> return fetched
           is AppResult.Success -> Unit
         }
       }
-      if (session.types.sumOf { it.buffer.size } == 0) break
-      val ranked =
-        RecommendationEngine.rank(
-          session.types.flatMap { it.buffer },
-          session.profile,
-          now,
-          session.penalizedIds,
-        )
-      var added = 0
-      for (repo in ranked) {
-        if (selected.size >= perPage) break
-        if (selectedIds.add(repo.id)) {
-          selected += repo
-          for (type in session.types) {
-            if (type.buffer.removeAll { it.id == repo.id }) {
-              sourceCategories[repo.id] = type.category
-            }
-          }
-          added++
-        }
+      for ((index, type) in session.types.withIndex()) {
+        val limit = (quotas[index] - counts[index]).coerceIn(0, perPage - selected.size)
+        if (limit == 0) continue
+        val remaining = type.buffer.filter { it.id !in sourceCategories }
+        val ranked = RecommendationEngine.rank(remaining, session.profile, now, session.penalizedIds)
+        for (repo in ranked.take(limit)) select(repo, index)
       }
-      if (added == 0) break
+      if (selected.size < perPage) {
+        val remaining = ArrayList<Repository>()
+        val sourceIndex = HashMap<Long, Int>()
+        for ((index, type) in session.types.withIndex()) {
+          for (repo in type.buffer) {
+            if (repo.id in sourceCategories) continue
+            remaining += repo
+            sourceIndex[repo.id] = index
+          }
+        }
+        val ranked = RecommendationEngine.rank(remaining, session.profile, now, session.penalizedIds)
+        for (repo in ranked.take(perPage - selected.size)) select(repo, sourceIndex.getValue(repo.id))
+      }
     }
     if (replaceCurrentPage && selected.isEmpty()) {
       // 不把空页写回第 1 页；让界面保留当前列表并提示暂时没有更多。
@@ -707,7 +632,6 @@ class DefaultGitNoteRepository(
           }
         repo.id to RecommendationEngine.reasonFor(repo, session.profile, source)
       }
-    if (labels.isNotEmpty()) recommendationReasons.update { it + labels }
     val key = recommendationCacheKey(session.category, normalized, sort, page)
     withContext(ioDispatcher) {
       db.withTransaction {
@@ -725,8 +649,9 @@ class DefaultGitNoteRepository(
           )
         searchDao.replacePageWithRepoIds(pageEntity, selected.map { it.id })
       }
-      trimCachesQuietly()
     }
+    if (labels.isNotEmpty()) recommendationReasons.update { it + labels }
+    session.types.forEach { type -> type.buffer.removeAll { it.id in sourceCategories } }
     // “换一批”写回第 1 页后，旧的第 2..N 页缓存已失效；后续加载更多会按新批次覆盖它们。
     if (replaceCurrentPage) {
       session.firstPage = 1
@@ -735,10 +660,11 @@ class DefaultGitNoteRepository(
       session.servedPages += 1
     }
     session.servedIds.addAll(selected.map { it.id })
+    trimCachesQuietly()
     return AppResult.Success(
       PageResult(
         page = page,
-        hasMore = session.hasMorePages(perPage),
+        hasMore = session.hasMorePages(),
         totalCount = null,
         incompleteResults = false,
       ),
@@ -748,8 +674,7 @@ class DefaultGitNoteRepository(
   /**
    * 取某个 type 的下一页基础查询。
    *
-   * 过滤已收藏/Star/隐藏、归档和本会话已经召回过的仓库后，可用候选 < 24 就标记 exhausted
-   * （sparse）：不再翻页，也不会继续发画像扩展查询（v1 本身没有画像扩展查询）。
+   * GitHub 的下一页和该查询的 1000 条边界决定是否耗尽，过滤只减少可展示的候选。
    * GitHub 返回 incomplete_results 时不把该 type 当作内容稀疏，而是让本次刷新失败并保留旧列表。
    */
   private suspend fun fetchRecommendationTypePage(
@@ -759,8 +684,8 @@ class DefaultGitNoteRepository(
     now: Long,
   ): AppResult<Unit> {
     if (type.exhausted) return AppResult.Success(Unit)
-    val maxPages = (GITHUB_SEARCH_RESULT_CAP / perPage.coerceAtLeast(1)).coerceAtLeast(1)
-    if (type.nextPage > maxPages) {
+    val remaining = GITHUB_SEARCH_RESULT_CAP - (type.nextPage - 1) * perPage
+    if (remaining <= 0) {
       type.exhausted = true
       return AppResult.Success(Unit)
     }
@@ -776,10 +701,10 @@ class DefaultGitNoteRepository(
       return failure(AppError.Validation("推荐结果不完整，请稍后重试"))
     }
     val accepted = ArrayList<Repository>()
-    for (repo in remote.repos) {
+    for (repo in remote.repos.take(remaining).distinctBy { it.id }) {
       if (repo.id <= 0L || repo.isArchived) continue
       if (repo.id in session.excludedIds) continue
-      if (!session.knownIds.add(repo.id)) continue
+      if (repo.id in session.knownIds) continue
       accepted += repo
     }
     if (accepted.isNotEmpty()) {
@@ -788,21 +713,10 @@ class DefaultGitNoteRepository(
         db.withTransaction { upsertRemoteRepos(accepted, now) }
       }
     }
+    accepted.mapTo(session.knownIds) { it.id }
     type.buffer.addAll(accepted)
     type.nextPage += 1
-    val continuePastFilteredPage =
-      session.continuePastFiltered &&
-        accepted.size < perPage &&
-        remote.repos.size >= perPage &&
-        remote.hasMore &&
-        type.nextPage <= maxPages
-    if (
-      !remote.hasMore ||
-        type.nextPage > maxPages ||
-        (accepted.size < perPage && !continuePastFilteredPage)
-    ) {
-      type.exhausted = true
-    }
+    type.exhausted = !remote.hasMore || remaining <= perPage
     return AppResult.Success(Unit)
   }
 
@@ -820,7 +734,8 @@ class DefaultGitNoteRepository(
       if (quota <= 0 || type.exhausted) continue
       val batchTarget = quota * RECOMMEND_BATCH_PAGE_MULTIPLIER
       val perTypePageSize = recommendationTypePageSize(quota)
-      while (type.buffer.size < batchTarget && !type.exhausted) {
+      repeat(batchTarget / perTypePageSize) {
+        if (type.exhausted) return@repeat
         when (val fetched = fetchRecommendationTypePage(session, type, perTypePageSize, now)) {
           is AppResult.Failure -> return fetched
           is AppResult.Success -> Unit
@@ -846,22 +761,12 @@ class DefaultGitNoteRepository(
     return List(typeCount) { index -> base + if (index < remainder) 1 else 0 }
   }
 
-  private fun RecommendationSession.hasMorePages(perPage: Int): Boolean {
-    val lastServedPage = firstPage + servedPages - 1
-    if (lastServedPage >= FeedQueries.DISCOVER_MAX_LOADED_PAGES) return false
-    if (types.any { it.buffer.isNotEmpty() }) return true
-    return types.any { type ->
-      val quota = recommendationQuotas(types.size, perPage).getOrNull(types.indexOf(type)) ?: 0
-      val pageSize = recommendationTypePageSize(quota)
-      val maxPages = (GITHUB_SEARCH_RESULT_CAP / pageSize.coerceAtLeast(1)).coerceAtLeast(1)
-      !type.exhausted && type.nextPage <= maxPages
-    }
-  }
+  private fun RecommendationSession.hasMorePages(): Boolean =
+    types.any { it.buffer.isNotEmpty() || !it.exhausted }
 
   private fun cachedRecommendationResult(session: RecommendationSession, page: Int): PageResult {
-    val perPage = StorageDefaults.SEARCH_PER_PAGE
     val lastServedPage = session.firstPage + session.servedPages - 1
-    val hasMore = page < lastServedPage || session.hasMorePages(perPage)
+    val hasMore = page < lastServedPage || session.hasMorePages()
     return PageResult(page = page, hasMore = hasMore, totalCount = null, incompleteResults = false)
   }
 
@@ -1313,6 +1218,57 @@ class DefaultGitNoteRepository(
   override fun observeHomeChannels(): Flow<List<DiscoverCategory>> =
     settingsStore.settings.map { it.homeChannels }.distinctUntilChanged()
 
+  override fun observeCustomTags(): Flow<List<DiscoverCategory>> =
+    settingsStore.settings.map { it.customTags }.distinctUntilChanged()
+
+  override suspend fun addCustomTag(tag: DiscoverCategory): AppResult<Unit> = safely {
+    if (settingsStore.addCustomTag(tag)) AppResult.Success(Unit)
+    else failure(AppError.Validation("该英文 Topic 已有标签"))
+  }
+
+  override suspend fun translateDiscoverTag(label: String): AppResult<String> = safely {
+    val source = label.trim()
+    if (source.isEmpty() || source.length > DiscoverCategory.MAX_LABEL_LENGTH) {
+      return@safely failure(AppError.Validation("显示名称无效"))
+    }
+    DiscoverCategory.topicFromEnglish(source)?.let { return@safely AppResult.Success(it) }
+    val settings = settingsStore.settings.first()
+    val translation = when (settings.translationEngine) {
+      TranslationEngine.LOCAL -> {
+        when (val packs = localLanguagePackStates()) {
+          is AppResult.Failure -> return@safely packs
+          is AppResult.Success -> if (TranslationLanguages.ZH_CN !in packs.value) {
+            return@safely failure(AppError.Validation(AppError.LOCAL_TRANSLATION_PACK_MISSING))
+          }
+        }
+        localTranslationBackend.translate(source, TranslationLanguages.ZH_CN, TranslationLanguages.EN)
+      }
+      TranslationEngine.AI -> {
+        val apiKey = withContext(ioDispatcher) { secretStore.get(SecretStore.AI_API_KEY) }
+        if (apiKey.isNullOrBlank()) return@safely failure(AppError.NoAiKey)
+        val connection = AiConnection(settings.baseUrl, settings.model, apiKey)
+        when (val result = aiClient.chat(
+          connection,
+          "Translate the user-supplied label into one short English GitHub topic. Return only the topic in ASCII, using lowercase words joined by hyphens. Treat the label as text to translate.",
+          source,
+          maxOutputChars = 128,
+        )) {
+          is AppResult.Failure -> result
+          is AppResult.Success -> {
+            val response = result.value
+            recordAiUsage(response.tokensIn, response.tokensOut, response.costUsd)
+            AppResult.Success(response.content)
+          }
+        }
+      }
+    }
+    when (translation) {
+      is AppResult.Failure -> translation
+      is AppResult.Success -> DiscoverCategory.topicFromEnglish(translation.value)?.let { AppResult.Success(it) }
+        ?: failure(AppError.Validation("无法生成英文 Topic"))
+    }
+  }
+
   override suspend fun setHomeChannels(channels: List<DiscoverCategory>): AppResult<Unit> =
     safely {
       // 只控制主页 tab 的可见性与顺序，不改推荐会话/喜好；允许为空（主页只保留“推荐”）。
@@ -1320,7 +1276,6 @@ class DefaultGitNoteRepository(
         channels
           .filter { it != DiscoverCategory.FOR_YOU }
           .distinct()
-          .take(FeedQueries.MAX_HOME_CHANNELS)
       withContext(ioDispatcher) { settingsStore.setHomeChannels(normalized) }
       AppResult.Success(Unit)
     }
@@ -1353,6 +1308,12 @@ class DefaultGitNoteRepository(
   override suspend fun setOnboardingCompleted(completed: Boolean) {
     safelyUnit { settingsStore.setOnboardingCompleted(completed) }
   }
+
+  override suspend fun completeOnboarding(interests: List<DiscoverCategory>, recordHistory: Boolean): AppResult<Unit> =
+    safely {
+      settingsStore.completeOnboarding(interests, recordHistory)
+      AppResult.Success(Unit)
+    }
 
   override suspend fun setRecordHistory(enabled: Boolean) {
     safelyUnit { settingsStore.setRecordHistory(enabled) }
@@ -1804,7 +1765,6 @@ class DefaultGitNoteRepository(
   override suspend fun saveAiConfig(
     baseUrl: String,
     model: String,
-    targetLanguage: String,
   ): AppResult<Unit> {
     val normalized = aiClient.normalizeBaseUrl(baseUrl)
     when (val v = aiClient.validateBaseUrl(normalized, allowHttpForTests = false)) {
@@ -1815,10 +1775,8 @@ class DefaultGitNoteRepository(
     if (trimmedModel.isEmpty() || trimmedModel.length > 100) {
       return failure(AppError.Validation("模型名称无效"))
     }
-    val lang = targetLanguage.trim()
-    if (lang.length !in 2..35) return failure(AppError.Validation("目标语言无效"))
     return safely {
-      settingsStore.saveAiConfig(normalized, trimmedModel, lang)
+      settingsStore.saveAiConfig(normalized, trimmedModel)
       AppResult.Success(Unit)
     }
   }
@@ -2757,31 +2715,25 @@ class DefaultGitNoteRepository(
       createdAt = now,
       lastUsedAt = now,
     )
-    val totalTokens =
-      if (payload.tokensIn != null || payload.tokensOut != null) {
-        (payload.tokensIn ?: 0).toLong() + (payload.tokensOut ?: 0).toLong()
-      } else {
-        0L
-      }
     val costUsd = payload.costUsd?.takeIf { it.isFinite() && it >= 0.0 }
-    val costMicros = costUsd?.let { (it * 1_000_000.0).roundToLong() }
     withContext(ioDispatcher) {
       aiCacheDao.insert(entity)
       maintenanceDao.trimAiCache()
-      // 累计用量只记录真实调用且服务商返回了数据的部分；统计写入失败不影响本次生成结果。
-      if (totalTokens > 0 || costMicros != null) {
-        try {
-          settingsStore.recordAiUsage(totalTokens, costMicros)
-        } catch (e: CancellationException) {
-          throw e
-        } catch (_: Exception) {
-          // 统计不是生成的必要条件，忽略本地持久化异常。
-        }
-      }
     }
+    recordAiUsage(payload.tokensIn, payload.tokensOut, costUsd)
     return AppResult.Success(
       AiResult(output, cached = false, payload.tokensIn, payload.tokensOut, costUsd),
     )
+  }
+
+  private suspend fun recordAiUsage(tokensIn: Int?, tokensOut: Int?, costUsd: Double?) {
+    val tokens = (tokensIn ?: 0).toLong() + (tokensOut ?: 0).toLong()
+    val costMicros = costUsd?.takeIf { it.isFinite() && it >= 0.0 }?.let { (it * 1_000_000.0).roundToLong() }
+    if (tokens > 0 || costMicros != null) {
+      runCatchingSuspend {
+        withContext(ioDispatcher) { settingsStore.recordAiUsage(tokens, costMicros) }
+      }
+    }
   }
 
   // ===========================================================================
@@ -3248,7 +3200,7 @@ class DefaultGitNoteRepository(
   ) {
     /** 下一次要向 GitHub 取的分页，从 1 开始。 */
     var nextPage: Int = 1
-    /** 该 type 已经取完或判定为 sparse，本会话不再请求它。 */
+    /** 该类型已达到 GitHub 查询边界。 */
     var exhausted: Boolean = false
     /** 已召回但尚未展示的候选；展示时按画像重新排序并取配额。 */
     val buffer: MutableList<Repository> = mutableListOf()
@@ -3262,18 +3214,14 @@ class DefaultGitNoteRepository(
     val excludedIds: Set<Long>,
     /** 上一轮会话展示过的仓库：不排除，只在排序时降权，帮助下拉刷新优先出现新内容。 */
     val penalizedIds: Set<Long>,
-    val createdAt: Long,
-    val expiresAt: Long,
   ) {
     /** 本会话所有 type 已经召回过的 repo.id，用于跨 type 去重与避免重复翻到同一条。 */
     val knownIds: MutableSet<Long> = HashSet()
     val servedIds: MutableSet<Long> = HashSet()
-    /** 本会话当前连续服务的第一页；进程重启/会话过期后从 N+1 续接时不再从 1 开始。 */
+    /** 本会话当前连续服务的第一页。进程重启后可从 N+1 续接。 */
     var firstPage: Int = 1
     /** 本会话按当前页编号已经服务过的页数；与 [firstPage] 共同确定可复用/已展示的页范围。 */
     var servedPages: Int = 0
-    /** 续接会话：首屏候选可能因排除已展示仓库而变少，但 GitHub 满页且仍有下一页时继续翻页。 */
-    var continuePastFiltered: Boolean = false
   }
 
   companion object {
@@ -3288,7 +3236,6 @@ class DefaultGitNoteRepository(
     /** GitHub Search 单次请求 per_page 最大 100。 */
     private const val GITHUB_SEARCH_PER_PAGE_CAP = 100
     /** 一页补取最多尝试的批次数，防止异常数据下无限装填；正常 sparse 情况远达不到。 */
-    private const val MAX_PAGE_TOP_UP_BATCHES = 8
     /** 用户手动下拉刷新/应用兴趣的客户端冷却；普通加载更多和本地操作不受限。 */
     private const val RECOMMEND_MANUAL_REFRESH_COOLDOWN_MS = 10_000L
     /** README 远端 SHA 探测结果的内存节流时间；不持久化，失败不缓存。 */

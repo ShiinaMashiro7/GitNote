@@ -125,6 +125,7 @@ data class AuthorUiState(
   val author: Author? = null,
   val profileLoading: Boolean = true,
   val profileFailed: Boolean = false,
+  val profileError: AppError? = null,
   val repos: List<RepoCard> = emptyList(),
   val loadedCount: Int = 0,
   val query: String = "",

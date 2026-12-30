@@ -559,7 +559,7 @@ class ReadmeLocalizedFetchTest {
 
     override suspend fun setTranslateRepoDescriptions(enabled: Boolean) = Unit
 
-    override suspend fun saveAiConfig(baseUrl: String, model: String, targetLanguage: String) = Unit
+    override suspend fun saveAiConfig(baseUrl: String, model: String) = Unit
 
     override suspend fun setBaseUrl(baseUrl: String) = Unit
 

@@ -100,6 +100,7 @@ class DebugDemoDataActions(
           DiscoverCategory.DESIGN -> byStars.filter { TAG_DESIGN in it.tags }
           DiscoverCategory.DEVELOPMENT -> byStars.filter { TAG_DEVELOPMENT in it.tags }
           DiscoverCategory.FUN -> byStars.filter { TAG_FUN in it.tags }
+          else -> continue
         }
       seedPage(
         query = FeedQueries.discoverQuery(category),

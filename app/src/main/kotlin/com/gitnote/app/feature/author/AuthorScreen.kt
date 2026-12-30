@@ -72,7 +72,6 @@ import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 import com.gitnote.app.core.designsystem.theme.GitNoteTabUnselected
 import com.gitnote.app.core.model.Author
 import com.gitnote.app.core.model.RepoCard
-import com.gitnote.app.feature.feed.feedLoadMoreErrorText
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -127,6 +126,7 @@ fun AuthorScreen(
           login = state.login,
           profileLoading = state.profileLoading,
           profileFailed = state.profileFailed,
+          profileError = state.profileError,
           onRetryProfile = onRetryProfile,
           modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
@@ -142,13 +142,14 @@ fun AuthorScreen(
               onAction = onRetry,
             )
           } else {
+            val error = state.refreshError
             StaleBanner(
-              text =
-                if (state.refreshError is AppError.Timeout) {
-                  stringResource(R.string.author_cached_timeout)
-                } else {
-                  stringResource(R.string.author_cached_stale)
-                },
+              text = when (error) {
+                AppError.Timeout -> stringResource(R.string.author_cached_timeout)
+                is AppError.RateLimited, AppError.Unauthorized, is AppError.Http ->
+                  stringResource(R.string.author_cached_with_reason, authorErrorMessage(error))
+                else -> stringResource(R.string.author_cached_stale)
+              },
               actionLabel = retry,
               onAction = onRetry,
             )
@@ -242,6 +243,7 @@ private fun AuthorHeader(
   login: String,
   profileLoading: Boolean,
   profileFailed: Boolean,
+  profileError: AppError?,
   onRetryProfile: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -311,7 +313,7 @@ private fun AuthorHeader(
       Spacer(Modifier.height(6.dp))
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-          text = stringResource(R.string.author_profile_failed),
+          text = authorErrorMessage(profileError),
           color = GitNoteMuted,
           fontSize = 12.sp,
           lineHeight = 17.sp,
@@ -677,7 +679,7 @@ private fun AuthorListFooter(
   ) {
     if (loadMoreError != null) {
       IconTextButton(
-        text = feedLoadMoreErrorText(loadMoreError),
+        text = authorErrorMessage(loadMoreError),
         icon = GitNoteIcons.Refresh,
         onClick = onRetryLoadMore,
       )
@@ -704,10 +706,12 @@ private fun AuthorListFooter(
 private fun authorErrorMessage(error: AppError?): String =
   when (error) {
     AppError.Offline -> stringResource(R.string.author_error_offline)
-    AppError.NotFound -> stringResource(R.string.detail_error_not_found)
+    AppError.NotFound -> stringResource(R.string.author_error_not_found)
     AppError.Timeout -> stringResource(R.string.detail_error_timeout)
-    is AppError.RateLimited -> stringResource(R.string.detail_error_rate_limited)
-    is AppError.Http -> stringResource(R.string.detail_error_http, error.code)
+    AppError.Unauthorized -> stringResource(R.string.author_error_unauthorized)
+    is AppError.RateLimited -> stringResource(R.string.author_error_rate_limited)
+    is AppError.Http -> if (error.code == 403) stringResource(R.string.author_error_forbidden)
+      else stringResource(R.string.detail_error_http, error.code)
     else -> stringResource(R.string.detail_error_generic)
   }
 

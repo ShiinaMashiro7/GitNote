@@ -22,6 +22,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +73,13 @@ fun PrimaryButton(
         .heightIn(min = 48.dp)
         .clip(RoundedCornerShape(30.dp))
         .background(if (enabled) GitNoteRed else GitNoteRed.copy(alpha = GitNoteDisabledAlpha))
-        .clickable(enabled = active, role = Role.Button, onClick = onClick)
+        .clickable(
+          interactionSource = null,
+          indication = ripple(color = Color.White),
+          enabled = active,
+          role = Role.Button,
+          onClick = onClick,
+        )
         .then(
           if (loading) {
             Modifier.semantics {
@@ -413,7 +420,13 @@ fun GitNoteIconButton(
         .size(buttonSize)
         .clip(RoundedCornerShape(percent = 50))
         .background(containerColor)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        .clickable(
+          interactionSource = null,
+          indication = ripple(bounded = false, radius = buttonSize / 2),
+          enabled = enabled,
+          role = Role.Button,
+          onClick = onClick,
+        ),
     contentAlignment = Alignment.Center,
   ) {
     Icon(

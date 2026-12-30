@@ -3,6 +3,8 @@ package com.gitnote.app.core.designsystem.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SnackbarHost
@@ -34,7 +36,7 @@ fun GitNoteSnackbarHost(
 ) {
   SnackbarHost(hostState = hostState, modifier = modifier) { data ->
     Surface(
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+      modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).widthIn(max = 420.dp),
       shape = RoundedCornerShape(14.dp),
       color = GitNoteSurface,
       contentColor = GitNoteInk,
@@ -43,12 +45,17 @@ fun GitNoteSnackbarHost(
       tonalElevation = 0.dp,
     ) {
       Row(
-        modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        modifier = Modifier.heightIn(min = 44.dp).padding(
+          start = 16.dp,
+          end = if (data.visuals.actionLabel == null) 16.dp else 6.dp,
+          top = 10.dp,
+          bottom = 10.dp,
+        ),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
           text = data.visuals.message,
-          modifier = Modifier.weight(1f, fill = false),
+          modifier = if (data.visuals.actionLabel == null) Modifier else Modifier.weight(1f, fill = false),
           color = GitNoteInk,
           fontSize = 13.5.sp,
           lineHeight = 19.sp,
