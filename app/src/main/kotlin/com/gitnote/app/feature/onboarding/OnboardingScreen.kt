@@ -136,7 +136,9 @@ fun OnboardingScreen(
       TranslationSettingsRoute(repository, onBack = goBack, modifier = Modifier.weight(1f), onContinue = { step++ })
     } else {
       Column(
-        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        Modifier.weight(1f).fillMaxWidth()
+          .verticalScroll(rememberScrollState(), overscrollEffect = null)
+          .padding(horizontal = 20.dp),
       ) {
         when (step) {
           0 -> {

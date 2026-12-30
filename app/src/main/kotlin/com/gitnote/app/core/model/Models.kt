@@ -51,24 +51,6 @@ enum class AuthorRepoSort(val apiValue: String) {
   UPDATED("updated"),
 }
 
-/**
- * 推荐理由：只描述排序里真实命中的本地信号，不把“可能喜欢”伪装成“与你收藏相似”。
- * 展示文案由 UI 层根据资源生成，仓库层只负责给出有依据的事实。
- */
-sealed interface RecommendationReason {
-  /** 命中画像中的正向 topic 权重。 */
-  data class Topic(val topic: String) : RecommendationReason
-
-  /** 命中画像中的正向语言权重。 */
-  data class Language(val language: String) : RecommendationReason
-
-  /** 未命中明确的主题/语言，但属于当前会话为该分类召回的候选。 */
-  data class Category(val category: DiscoverCategory) : RecommendationReason
-
-  /** 冷启动且没有更具体的依据：按质量与新鲜度探索。 */
-  data object Explore : RecommendationReason
-}
-
 /** 列表页通用的仓库卡片展示模型。 */
 data class RepoCard(
   val repo: Repository,
@@ -82,8 +64,6 @@ data class RepoCard(
   val hasUpdate: Boolean = false,
   /** 与原描述语言不同时的译文；仅“预翻译仓库描述”开启时由仓库填入，展示在原描述下方。 */
   val translatedDescription: String? = null,
-  /** 仅发现页的推荐/分类信息流会填入；搜索、收藏、热门等列表保持 null。 */
-  val recommendationReason: RecommendationReason? = null,
 )
 
 data class RepoDetail(
@@ -245,12 +225,12 @@ data class AppSettings(
   /**
    * 设置里“喜好设置”维护的有序数组（旧字段名 selectedInterests，不含“推荐”本身），最多 4 个类型。
    * 顺序由用户在穿梭框里按住拖动决定并持久化；非空时“推荐”只在这些类型里取候选，
-   * 留空表示按收藏 / Star / 浏览历史自动推断。它只影响“推荐”，和主页频道数组（[homeChannels]）完全独立。
+   * 留空表示使用综合推荐。它只影响“推荐”，和主页频道数组（[homeChannels]）完全独立。
    */
   val selectedInterests: List<DiscoverCategory> = emptyList(),
   /**
    * 主页顶部显示的频道（有序、不含永远固定的“推荐”），可在频道管理中调整。
-   * 为空时主页只显示“推荐”。它只控制 tab 可见性和顺序，不影响推荐算法的类型范围/权重。
+   * 为空时主页只显示“推荐”。它只控制 tab 可见性和顺序，不影响推荐查询范围。
    */
   val homeChannels: List<DiscoverCategory> = FeedQueries.DEFAULT_HOME_CHANNELS,
   val customTags: List<DiscoverCategory> = emptyList(),

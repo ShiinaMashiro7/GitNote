@@ -23,19 +23,17 @@ enum class HotSource(val key: String) {
  *
  * - Trending 来源由 [GitHubClient.getTrending] 抓取 `github.com/trending?since=...`，只有
  *   每日/每周/每月，没有“总共”榜；不使用下面的 Search 查询。
- * - [hotQuery] 仅用于 [HotSource.SEARCH] 的“区间涨星榜”（旧称“搜索热榜”）：按创建时间窗口 + 最低 Star 过滤，
- *   再按当前总 Star 降序；它不表示期间新增 Star，也不等同于 GitHub Trending。
+ * - [hotQuery] 用于 [HotSource.SEARCH] 的“高星仓库”：按创建时间和最低 Star 过滤，再按总 Star 降序。
  */
 object FeedQueries {
   const val PER_PAGE = 24
   const val MAX_PAGES = 42 // GitHub Search 最多返回 1000 条，24 条/页时最多约 42 页
 
-  /** 设置里的“喜好”最多选择的类型数；推荐每次最多同时使用 4 个 type。 */
+  /** 设置里的“喜好”最多选择的主题数。 */
   const val MAX_PREFERRED_INTERESTS = 4
-  const val MAX_RECOMMENDATION_TYPES = 4
 
-  /** 冷启动没有画像、也未设置喜好时的默认推荐类型。 */
-  val DEFAULT_RECOMMENDATION_TYPES: List<DiscoverCategory> =
+  /** 首次进入或恢复默认时显示的频道，推荐固定在首位。 */
+  val DEFAULT_HOME_CHANNELS: List<DiscoverCategory> =
     listOf(
       DiscoverCategory.AI_TOOLS,
       DiscoverCategory.PRODUCTIVITY,
@@ -43,14 +41,8 @@ object FeedQueries {
       DiscoverCategory.DEVELOPMENT,
     )
 
-  /** 首次进入或“恢复默认”时主页显示的可选频道（“推荐”固定显示、不在此数组里）。 */
-  val DEFAULT_HOME_CHANNELS: List<DiscoverCategory> = DEFAULT_RECOMMENDATION_TYPES
-
-  /**
-   * 发现页的内部查询命名空间。频道和“推荐”都走推荐会话，不再把真实 GitHub
-   * 查询文本当作缓存键；实际请求由 [discoverBaseQuery] 生成，并始终带 type 的 topic 条件。
-   */
-  const val RECOMMEND_QUERY_PREFIX = "gitnote:recommend:"
+  // 新查询规则使用独立缓存键，升级后不会复用按旧规则筛选和排序的页面。
+  const val RECOMMEND_QUERY_PREFIX = "gitnote:recommend:topic:"
 
   /** 内部查询前缀；仓库层据此识别推荐会话，不走普通的单查询 Search 分段缓存。 */
   fun discoverQuery(category: DiscoverCategory): String = "$RECOMMEND_QUERY_PREFIX${category.key}"
@@ -84,28 +76,12 @@ object FeedQueries {
   fun discoverCategoryByKey(key: String, customTags: List<DiscoverCategory>): DiscoverCategory? =
     DiscoverCategory.entries.firstOrNull { it.key == key } ?: customTags.firstOrNull { it.key == key }
 
-  fun discoverTopic(category: DiscoverCategory): String? = category.topic
-
-  /**
-   * 分类的星标下限；null 表示不设下限。
-   * “生活”的 topic:lifestyle 在高星门槛下候选极少（实测 >50 星仅 6 条），因此配置为不限星标，
-   * 由排序中的质量/新鲜度分量保证观感；不要在运行时补查其他 topic 或借用无关类型。
-   */
-  fun discoverMinStars(category: DiscoverCategory): Int? = category.minStars
-
-  /** 每个 type 的基础查询：type 的 topic 是必需条件，另加质量过滤；不会出现无 type 的查询。 */
-  fun discoverBaseQuery(category: DiscoverCategory): String? {
-    val topic = discoverTopic(category) ?: return null
-    return buildList {
-        add("topic:$topic")
-        discoverMinStars(category)?.let { add("stars:>$it") }
-        add("archived:false")
-        add("fork:false")
-      }
-      .joinToString(" ")
+  /** 频道与自定义喜好共用同一查询规则。综合推荐只使用通用条件。 */
+  fun discoverBaseQuery(category: DiscoverCategory): String {
+    val filters = "archived:false fork:false"
+    return category.topic?.let { "topic:$it $filters" } ?: filters
   }
 
-  /** 发现页按 GitHub best-match，结果再由本地推荐引擎按画像重排。 */
   fun discoverSort(category: DiscoverCategory): SearchSort = SearchSort.BEST_MATCH
 
   fun hotQuery(period: HotPeriod, nowMillis: Long): String {

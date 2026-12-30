@@ -27,7 +27,6 @@ import com.gitnote.app.core.model.DevicePollResult
 import com.gitnote.app.core.model.HistoryItem
 import com.gitnote.app.core.model.PageResult
 import com.gitnote.app.core.model.Readme
-import com.gitnote.app.core.model.RecommendationReason
 import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.model.RepoDetail
 import com.gitnote.app.core.model.Repository
@@ -38,9 +37,6 @@ import com.gitnote.app.core.model.TranslationLanguages
 import com.gitnote.app.core.model.TranslationReadiness
 import com.gitnote.app.core.model.translationReadinessFor
 import com.gitnote.app.core.network.NetworkProxyRules
-import com.gitnote.app.core.recommendation.RecommendationEngine
-import com.gitnote.app.core.recommendation.RecommendationProfile
-import com.gitnote.app.core.recommendation.RecommendationSignal
 import com.gitnote.app.data.local.AiResultCacheEntity
 import com.gitnote.app.data.local.GitNoteDatabase
 import com.gitnote.app.data.local.GithubAccountEntity
@@ -129,9 +125,7 @@ class DefaultGitNoteRepository(
   private val recommendationMutex = Mutex()
   private val recommendationSessions = HashMap<DiscoverCategory, RecommendationSession>()
   private var lastManualRecommendationRefreshAt = 0L
-  /** 已展示推荐卡片的理由；按 repo.id 缓存，供观察端懒加载与进程内页切换复用。 */
-  private val recommendationReasons = MutableStateFlow<Map<Long, RecommendationReason>>(emptyMap())
-  /** 画像/兴趣范围已变化的分类：磁盘页缓存属于旧范围，下一次必须重建而不是复用。 */
+  /** 账号或查询范围变化后需要重建的频道。 */
   private val recommendationScopeDirty = HashSet<DiscoverCategory>()
 
   private val keyConfigured = MutableStateFlow(false)
@@ -170,6 +164,7 @@ class DefaultGitNoteRepository(
     }
     keyConfigured.value = safeSecretHas(SecretStore.AI_API_KEY)
     recoverInterruptedStars()
+    migrateLegacyDismissedRepos()
     initialized = true
   }
 
@@ -198,12 +193,8 @@ class DefaultGitNoteRepository(
   // 发现 / 热门 / 搜索 / 作者
   // ===========================================================================
 
-  override fun observeFeed(query: String, sort: SearchSort, page: Int): Flow<List<RepoCard>> {
-    val reasons =
-      if (query.startsWith(FeedQueries.RECOMMEND_QUERY_PREFIX)) recommendationReasons
-      else flowOf(emptyMap())
-    return observeCards(feedDao.observeFeed(feedKey(query, sort, page)), reasons)
-  }
+  override fun observeFeed(query: String, sort: SearchSort, page: Int): Flow<List<RepoCard>> =
+    observeCards(feedDao.observeFeed(feedKey(query, sort, page)))
 
   override suspend fun refreshFeed(
     query: String,
@@ -281,10 +272,7 @@ class DefaultGitNoteRepository(
   /**
    * 发现页的推荐会话。
    *
-   * 一次“新会话”只拉取每个 type 的第 1 页（最多 6 个 type），把结果放进程内候选池；
-   * 后续加载更多优先消费候选池，pool 不够才继续取该 type 的下一页。“推荐”是关注 type
-   * 的并集，type 之间按配额混合；“AI 工具”等分类只包含单个 type。所有候选最终仍写成
-   * 普通 `search_page_cache` / `search_page_item`，观察端无需知道推荐细节。
+   * 按查询分批缓存候选，每次只交付一页。推荐按喜好均分配额，普通频道只查一个 Topic。
    */
   private suspend fun refreshRecommendationFeed(
     category: DiscoverCategory,
@@ -321,20 +309,12 @@ class DefaultGitNoteRepository(
             page in current.firstPage..lastServedPage
           }
       if (canReuseDiskPage) {
-        val cacheKey = recommendationCacheKey(category, normalized, sort, page)
+        val cacheKey = feedKey(normalized, sort, page)
         val cached = searchDao.getPage(cacheKey)
         if (cached != null && cached.expiresAt > now) {
-          // 进程重启后“不感兴趣”仍必须生效：把已拒绝的仓库从复用的磁盘页里剔除，不联网补位。
-          val wasFullPage = filterDismissedFromCachedPage(cached, cacheKey)
-          // 进程重建后内存会话为空，仍要按仓库自身的主题/画像补出真实理由；不因此发起网络请求。
-          ensureCachedRecommendationReasons(category, cacheKey, now)
           val result =
-            if (current == null) {
-              // 剔除已拒绝的卡片后不足 24 条，不代表后面没有内容；保留“还能加载更多”的入口。
-              cachedPageResult(cached, cacheKey).let { if (wasFullPage) it.copy(hasMore = true) else it }
-            } else {
-              cachedRecommendationResult(current, page)
-            }
+            if (current == null) cachedPageResult(cached, cacheKey)
+            else cachedRecommendationResult(current, page)
           return@safely AppResult.Success(result)
         }
       }
@@ -348,7 +328,7 @@ class DefaultGitNoteRepository(
       val startPage = if (needNew && !force && page > 1) page else 1
       val visiblePrefixIds =
         if (needNew && startPage > 1) {
-          visibleRecommendationIds(category, normalized, sort, startPage)
+          visibleRecommendationIds(normalized, sort, startPage)
         } else {
           emptySet()
         }
@@ -357,8 +337,6 @@ class DefaultGitNoteRepository(
         if (needNew) {
           createRecommendationSession(
             category = category,
-            now = now,
-            penalizedIds = current?.servedIds.orEmpty(),
             extraExcludedIds = visiblePrefixIds,
             firstPage = startPage,
           )
@@ -391,8 +369,8 @@ class DefaultGitNoteRepository(
       val now = timeProvider.now()
       val current = recommendationSessions[category]
       if (current == null) {
-        val shown = visibleRecommendationIds(category, normalized, sort, beforePage = 2)
-        val session = createRecommendationSession(category, now, penalizedIds = emptySet(), extraExcludedIds = shown)
+        val shown = visibleRecommendationIds(normalized, sort, beforePage = 2)
+        val session = createRecommendationSession(category, extraExcludedIds = shown)
         val result = serveRecommendationPage(session, 1, normalized, sort, now, replaceCurrentPage = true)
         if (result is AppResult.Success) {
           recommendationSessions[category] = session
@@ -405,155 +383,49 @@ class DefaultGitNoteRepository(
   }
 
   /**
-   * 清理缓存、个人数据、切换 GitHub 账号或调整兴趣时丢弃会话候选池，避免旧画像/旧范围在内存里继续生效。
-   * 同时把受影响的分类标记为 dirty：旧磁盘页缓存也不能被直接复用（至少“推荐”在兴趣变化后必须重建）。
+   * 清理缓存、个人数据或切换账号后丢弃候选池，并禁用旧磁盘页的复用。
    */
-  private suspend fun clearRecommendationSessions(
-    dirtyCategories: Set<DiscoverCategory>? = null,
-    clearReasons: Boolean = true,
-  ) {
+  private suspend fun clearRecommendationSessions() {
     recommendationMutex.withLock {
-      val affected = dirtyCategories ?: (DiscoverCategory.entries + recommendationSessions.keys).toSet()
-      recommendationSessions.keys.removeAll(affected)
-      if (clearReasons) recommendationReasons.value = emptyMap()
-      recommendationScopeDirty += affected
+      recommendationScopeDirty += DiscoverCategory.entries + recommendationSessions.keys
+      recommendationSessions.clear()
       lastManualRecommendationRefreshAt = 0L
     }
   }
 
-  /**
-   * 磁盘页缓存可能是在用户点“不感兴趣”之前写入的。进程重启后内存会话为空、界面也没有本地的
-   * dismissed 过滤列表，因此复用缓存前先按持久化的负反馈剔除；页面会少几张卡，但绝不重新推荐。
-   */
-  private suspend fun filterDismissedFromCachedPage(
-    cached: SearchPageCacheEntity,
-    cacheKey: String,
-  ): Boolean {
-    val rows = withContext(ioDispatcher) { feedDao.getFeed(cacheKey) }
-    val wasFullPage = rows.size >= cached.perPage
-    val dismissed = settingsStore.getDismissedRecommendationIds()
-    if (dismissed.isNotEmpty() && rows.any { it.repo.repoId in dismissed }) {
-      val kept = rows.map { it.repo.repoId }.filterNot { it in dismissed }
-      withContext(ioDispatcher) { searchDao.replacePageWithRepoIds(cached, kept) }
-    }
-    return wasFullPage
-  }
-
-  /** 对进程重启后命中的推荐页缓存，按当前画像补算理由；只读本地数据，不触发网络。 */
-  private suspend fun ensureCachedRecommendationReasons(
-    category: DiscoverCategory,
-    cacheKey: String,
-    now: Long,
-  ) {
-    val rows = withContext(ioDispatcher) { feedDao.getFeed(cacheKey) }
-    if (rows.isEmpty()) return
-    val existing = recommendationReasons.value
-    val missing = rows.filter { it.repo.repoId !in existing }
-    if (missing.isEmpty()) return
-    val profile = loadRecommendationDataset(now).profile
-    val interests = if (category == DiscoverCategory.FOR_YOU) {
-      settingsStore.settings.first().selectedInterests
-    } else {
-      emptyList()
-    }
-    val labels =
-      missing.associate { row ->
-        val repo = row.repo.toRepository()
-        val source = interests.firstOrNull { it.topic in repo.topics } ?: category
-        repo.id to RecommendationEngine.reasonFor(repo, profile, source)
-      }
-    recommendationReasons.update { it + labels }
-  }
-
   private suspend fun createRecommendationSession(
     category: DiscoverCategory,
-    now: Long,
-    penalizedIds: Set<Long>,
     extraExcludedIds: Set<Long> = emptySet(),
     firstPage: Int = 1,
   ): RecommendationSession {
-    val dataset = loadRecommendationDataset(now)
-    val selectedInterests = settingsStore.settings.first().selectedInterests
-    val types =
+    val categories =
       if (category == DiscoverCategory.FOR_YOU) {
-        if (selectedInterests.isNotEmpty()) {
-          // 喜好数组是“推荐”的硬范围（有序、最多 4 个）；即使画像暂时没有这些类型的正权重，也按选择取。
-          // 类型顺序沿用用户在穿梭框里的排序（影响配额余数与候选组装顺序，当前配额仍均分）。
-          // 主页频道和直接点分类 tab 都不受喜好限制。
-          selectedInterests
-            .filter { it != DiscoverCategory.FOR_YOU }
-            .distinct()
-            .take(FeedQueries.MAX_RECOMMENDATION_TYPES)
-        } else {
-          // 未显式设置喜好时：按画像里真实出现过的 type 自动推断，最多取前 4 个；
-          // 冷启动或没有可识别 type 时用默认 4 个类型，避免每页最多 6 个 Search 请求。
-          RecommendationEngine.activeTypes(dataset.profile)
-            .take(FeedQueries.MAX_RECOMMENDATION_TYPES)
-            .ifEmpty { FeedQueries.DEFAULT_RECOMMENDATION_TYPES }
-        }
+        settingsStore.settings.first().selectedInterests
+          .filter { it.topic != null }
+          .distinct()
+          .take(FeedQueries.MAX_PREFERRED_INTERESTS)
+          .ifEmpty { listOf(DiscoverCategory.FOR_YOU) }
       } else {
         listOf(category)
       }
+    val excluded = withContext(ioDispatcher) {
+      val ids = extraExcludedIds.toMutableSet()
+      localStateDao.getSavedRepos().mapTo(ids) { it.repo.repoId }
+      starDao.getStarRepos().mapTo(ids) { it.repo.repoId }
+      ids
+    }
     return RecommendationSession(
-      category = category,
-      profile = dataset.profile,
-      types = types.map { RecommendationTypeState(it) },
-      excludedIds = dataset.excludedIds + extraExcludedIds,
-      penalizedIds = penalizedIds,
-    ).also {
-      it.firstPage = firstPage
-    }
+      types = categories.map { RecommendationTypeState(FeedQueries.discoverBaseQuery(it)) },
+      excludedIds = excluded,
+      firstPage = firstPage,
+    )
   }
-
-  private suspend fun loadRecommendationDataset(now: Long): RecommendationDataset =
-    withContext(ioDispatcher) {
-      val saved = localStateDao.getSavedRepos()
-      val starred = starDao.getStarRepos()
-      val hidden = localStateDao.getHiddenRepos()
-      val history = historyDao.getHistory(StorageDefaults.HISTORY_LIMIT)
-      val dismissedIds = settingsStore.getDismissedRecommendationIds()
-      val excluded = HashSet<Long>()
-      val hiddenIds = hidden.mapTo(HashSet()) { it.repo.repoId }
-      excluded += hiddenIds
-      excluded += dismissedIds
-      val signals = ArrayList<RecommendationSignal>(saved.size + starred.size + history.size + dismissedIds.size)
-      for (row in saved) {
-        excluded += row.repo.repoId
-        // 被隐藏或明确“不感兴趣”的仓库不再作为正向画像信号。
-        if (row.repo.repoId in hiddenIds || row.repo.repoId in dismissedIds) continue
-        signals += RecommendationSignal(row.repo.toRepository(), RecommendationEngine.SAVED_WEIGHT)
-      }
-      for (row in starred) {
-        excluded += row.repo.repoId
-        if (row.repo.repoId in hiddenIds || row.repo.repoId in dismissedIds) continue
-        signals += RecommendationSignal(row.repo.toRepository(), RecommendationEngine.STARRED_WEIGHT)
-      }
-      for (row in history) {
-        if (row.repo.repoId in hiddenIds || row.repo.repoId in dismissedIds) continue
-        // 看过但没收藏的仓库不硬排除，只按次数和 30 天半衰期进入弱正向信号。
-        val weight = RecommendationEngine.historyWeight(row.viewCount, row.lastViewedAt, now)
-        if (weight > 0.0) signals += RecommendationSignal(row.repo.toRepository(), weight)
-      }
-      // “不感兴趣”的仓库提供轻微负向信号，多个同类拒绝会逐步降低同主题/语言/type 的权重。
-      for (repoId in dismissedIds) {
-        val dismissed = repoDao.getRepo(repoId) ?: continue
-        signals += RecommendationSignal(
-          dismissed.toRepository(),
-          -RecommendationEngine.DISMISSED_WEIGHT,
-        )
-      }
-      RecommendationDataset(
-        profile = RecommendationEngine.buildProfile(signals),
-        excludedIds = excluded,
-      )
-    }
 
   /**
    * 取当前已展示的 1..beforePage-1 页里的仓库 ID。新建“续接”会话时把它们作为硬排除，
    * 防止新一页和前面的列表出现重复（重复会让界面实际新增不足 24 条）。
    */
   private suspend fun visibleRecommendationIds(
-    category: DiscoverCategory,
     normalized: String,
     sort: SearchSort,
     beforePage: Int,
@@ -561,7 +433,7 @@ class DefaultGitNoteRepository(
     if (beforePage <= 1) return emptySet()
     val ids = HashSet<Long>()
     for (page in 1 until beforePage) {
-      val key = recommendationCacheKey(category, normalized, sort, page)
+      val key = feedKey(normalized, sort, page)
       val items = withContext(ioDispatcher) { searchDao.getItems(key) }
       items.mapTo(ids) { it.repoId }
     }
@@ -579,60 +451,44 @@ class DefaultGitNoteRepository(
     val perPage = StorageDefaults.SEARCH_PER_PAGE
     val quotas = recommendationQuotas(session.types.size, perPage)
     val selected = ArrayList<Repository>(perPage)
-    val sourceCategories = HashMap<Long, DiscoverCategory>()
+    val selectedIds = HashSet<Long>()
     val counts = IntArray(session.types.size)
-    fun select(repo: Repository, typeIndex: Int) {
-      selected += repo
-      counts[typeIndex]++
-      sourceCategories[repo.id] = session.types[typeIndex].category
+    val hiddenIds = withContext(ioDispatcher) {
+      settingsStore.getLegacyDismissedRepoIds() + localStateDao.getHiddenRepoIds()
     }
-    // 写入成功后才从队列移除候选。补取或写库失败时，本次选中的仓库仍可供重试。
+    fun selectFrom(index: Int, limit: Int): Int {
+      if (limit <= 0) return 0
+      val before = selected.size
+      for (repo in session.types[index].buffer) {
+        if (repo.id in hiddenIds || !selectedIds.add(repo.id)) continue
+        selected += repo
+        if (selected.size - before == limit) break
+      }
+      return selected.size - before
+    }
+    // 写入成功后才从队列移除选中的仓库，失败时仍可重试。
     while (selected.size < perPage) {
-      if (session.types.none { type -> type.buffer.any { it.id !in sourceCategories } }) {
+      if (session.types.none { type -> type.buffer.any { it.id !in hiddenIds && it.id !in selectedIds } }) {
         if (session.types.all { it.exhausted }) break
-        when (val fetched = fetchRecommendationBatch(session, quotas, now)) {
+        when (val fetched = fetchRecommendationBatch(session, quotas, now, hiddenIds)) {
           is AppResult.Failure -> return fetched
           is AppResult.Success -> Unit
         }
       }
-      for ((index, type) in session.types.withIndex()) {
-        val limit = (quotas[index] - counts[index]).coerceIn(0, perPage - selected.size)
-        if (limit == 0) continue
-        val remaining = type.buffer.filter { it.id !in sourceCategories }
-        val ranked = RecommendationEngine.rank(remaining, session.profile, now, session.penalizedIds)
-        for (repo in ranked.take(limit)) select(repo, index)
+      for (index in session.types.indices) {
+        val limit = minOf(quotas[index] - counts[index], perPage - selected.size)
+        counts[index] += selectFrom(index, limit)
       }
-      if (selected.size < perPage) {
-        val remaining = ArrayList<Repository>()
-        val sourceIndex = HashMap<Long, Int>()
-        for ((index, type) in session.types.withIndex()) {
-          for (repo in type.buffer) {
-            if (repo.id in sourceCategories) continue
-            remaining += repo
-            sourceIndex[repo.id] = index
-          }
-        }
-        val ranked = RecommendationEngine.rank(remaining, session.profile, now, session.penalizedIds)
-        for (repo in ranked.take(perPage - selected.size)) select(repo, sourceIndex.getValue(repo.id))
+      // 其余主题按用户选择的顺序补齐，主题内保留 GitHub 返回的顺序。
+      for (index in session.types.indices) {
+        counts[index] += selectFrom(index, perPage - selected.size)
       }
     }
     if (replaceCurrentPage && selected.isEmpty()) {
       // 不把空页写回第 1 页；让界面保留当前列表并提示暂时没有更多。
       return failure(AppError.Validation(RECOMMEND_NO_MORE))
     }
-    // 理由与选中结果一起更新：理由来自本次排序使用的同一份画像，不会出现“卡片换了、标签没换”。
-    // “推荐”里来自哪个 type 本身就是事实：冷启动时就显示“AI 工具”“效率”等分类名，而不是清一色“探索发现”。
-    val labels =
-      selected.associate { repo ->
-        val source =
-          if (session.category == DiscoverCategory.FOR_YOU) {
-            sourceCategories[repo.id] ?: session.category
-          } else {
-            session.category
-          }
-        repo.id to RecommendationEngine.reasonFor(repo, session.profile, source)
-      }
-    val key = recommendationCacheKey(session.category, normalized, sort, page)
+    val key = feedKey(normalized, sort, page)
     withContext(ioDispatcher) {
       db.withTransaction {
         val pageEntity =
@@ -650,8 +506,7 @@ class DefaultGitNoteRepository(
         searchDao.replacePageWithRepoIds(pageEntity, selected.map { it.id })
       }
     }
-    if (labels.isNotEmpty()) recommendationReasons.update { it + labels }
-    session.types.forEach { type -> type.buffer.removeAll { it.id in sourceCategories } }
+    session.types.forEach { type -> type.buffer.removeAll { it.id in selectedIds || it.id in hiddenIds } }
     // “换一批”写回第 1 页后，旧的第 2..N 页缓存已失效；后续加载更多会按新批次覆盖它们。
     if (replaceCurrentPage) {
       session.firstPage = 1
@@ -659,7 +514,6 @@ class DefaultGitNoteRepository(
     } else {
       session.servedPages += 1
     }
-    session.servedIds.addAll(selected.map { it.id })
     trimCachesQuietly()
     return AppResult.Success(
       PageResult(
@@ -682,6 +536,7 @@ class DefaultGitNoteRepository(
     type: RecommendationTypeState,
     perPage: Int,
     now: Long,
+    hiddenIds: Set<Long>,
   ): AppResult<Unit> {
     if (type.exhausted) return AppResult.Success(Unit)
     val remaining = GITHUB_SEARCH_RESULT_CAP - (type.nextPage - 1) * perPage
@@ -689,11 +544,8 @@ class DefaultGitNoteRepository(
       type.exhausted = true
       return AppResult.Success(Unit)
     }
-    val query =
-      FeedQueries.discoverBaseQuery(type.category)
-        ?: return failure(AppError.Validation("推荐类型无效"))
     val remote =
-      when (val result = github.searchRepos(query, SearchSort.BEST_MATCH, type.nextPage, perPage)) {
+      when (val result = github.searchRepos(type.query, SearchSort.BEST_MATCH, type.nextPage, perPage)) {
         is AppResult.Failure -> return result
         is AppResult.Success -> result.value
       }
@@ -703,7 +555,7 @@ class DefaultGitNoteRepository(
     val accepted = ArrayList<Repository>()
     for (repo in remote.repos.take(remaining).distinctBy { it.id }) {
       if (repo.id <= 0L || repo.isArchived) continue
-      if (repo.id in session.excludedIds) continue
+      if (repo.id in session.excludedIds || repo.id in hiddenIds) continue
       if (repo.id in session.knownIds) continue
       accepted += repo
     }
@@ -728,6 +580,7 @@ class DefaultGitNoteRepository(
     session: RecommendationSession,
     quotas: List<Int>,
     now: Long,
+    hiddenIds: Set<Long>,
   ): AppResult<Unit> {
     for ((index, type) in session.types.withIndex()) {
       val quota = quotas[index]
@@ -736,7 +589,7 @@ class DefaultGitNoteRepository(
       val perTypePageSize = recommendationTypePageSize(quota)
       repeat(batchTarget / perTypePageSize) {
         if (type.exhausted) return@repeat
-        when (val fetched = fetchRecommendationTypePage(session, type, perTypePageSize, now)) {
+        when (val fetched = fetchRecommendationTypePage(session, type, perTypePageSize, now, hiddenIds)) {
           is AppResult.Failure -> return fetched
           is AppResult.Success -> Unit
         }
@@ -769,19 +622,6 @@ class DefaultGitNoteRepository(
     val hasMore = page < lastServedPage || session.hasMorePages()
     return PageResult(page = page, hasMore = hasMore, totalCount = null, incompleteResults = false)
   }
-
-  private fun recommendationCacheKey(
-    category: DiscoverCategory,
-    normalized: String,
-    sort: SearchSort,
-    page: Int,
-  ): String =
-    CacheKeys.searchCacheKey(
-      normalized,
-      page,
-      sort,
-      StorageDefaults.SEARCH_PER_PAGE,
-    )
 
   override fun observeTrending(period: HotPeriod): Flow<List<RepoCard>> {
     val query = FeedQueries.trendingQueryText(period) ?: return flowOf(emptyList())
@@ -1141,6 +981,9 @@ class DefaultGitNoteRepository(
   override fun observeHiddenRepos(): Flow<List<RepoCard>> =
     observeCards(localStateDao.observeHiddenRepos())
 
+  override fun observeHiddenRepoIds(): Flow<Set<Long>> =
+    localStateDao.observeHiddenRepoIds().map { it.toSet() }.distinctUntilChanged()
+
   override fun observeHistory(): Flow<List<HistoryItem>> =
     combine(
       historyDao.observeHistory(StorageDefaults.HISTORY_LIMIT),
@@ -1182,20 +1025,20 @@ class DefaultGitNoteRepository(
     }
   }
 
-  override suspend fun dismissRecommendation(repoId: Long): AppResult<Unit> {
-    if (repoId <= 0L) return failure(AppError.NotFound)
-    return safely {
-      withContext(ioDispatcher) { settingsStore.dismissRecommendation(repoId) }
-      AppResult.Success(Unit)
+  private suspend fun migrateLegacyDismissedRepos() {
+    val oldIds = settingsStore.getLegacyDismissedRepoIds()
+    if (oldIds.isEmpty()) return
+    val migrated = withContext(ioDispatcher) {
+      db.withTransaction {
+        val now = timeProvider.now()
+        oldIds.filterTo(HashSet()) { id ->
+          if (repoDao.getRepo(id) == null) return@filterTo false
+          localStateDao.setHidden(id, true, now)
+          true
+        }
+      }
     }
-  }
-
-  override suspend fun restoreRecommendation(repoId: Long): AppResult<Unit> {
-    if (repoId <= 0L) return failure(AppError.NotFound)
-    return safely {
-      withContext(ioDispatcher) { settingsStore.restoreRecommendation(repoId) }
-      AppResult.Success(Unit)
-    }
+    settingsStore.removeLegacyDismissedRepoIds(migrated)
   }
 
   override fun observeSelectedInterests(): Flow<List<DiscoverCategory>> =
@@ -1208,10 +1051,19 @@ class DefaultGitNoteRepository(
           .filter { it != DiscoverCategory.FOR_YOU }
           .distinct()
           .take(FeedQueries.MAX_PREFERRED_INTERESTS)
-      withContext(ioDispatcher) { settingsStore.setSelectedInterests(normalized) }
-      // 兴趣范围变化后旧会话的 type 组合与候选都不再适用；只让“推荐”丢弃缓存并重建，
-      // 直接点分类 tab 仍可复用该分类自己的缓存与已显示的推荐理由标签。
-      clearRecommendationSessions(setOf(DiscoverCategory.FOR_YOU), clearReasons = false)
+      val home = DiscoverCategory.FOR_YOU
+      recommendationMutex.withLock {
+        if (settingsStore.settings.first().selectedInterests != normalized) {
+          // 清除旧喜好缓存，即使保存后立即退出进程也会按新范围读取。
+          withContext(ioDispatcher) {
+            searchDao.deletePagesForQuery(FeedQueries.discoverQuery(home))
+            settingsStore.setSelectedInterests(normalized)
+          }
+          recommendationSessions.remove(home)
+          recommendationScopeDirty += home
+          lastManualRecommendationRefreshAt = 0L
+        }
+      }
       AppResult.Success(Unit)
     }
 
@@ -1423,7 +1275,7 @@ class DefaultGitNoteRepository(
           throw e
         }
       }
-      // 账号变化后旧 Star 画像不再适用；下次进入推荐/分类时按新账号重建会话。
+      // 账号变化后已同步的 Star 列表变化；下次进入推荐/分类时按新账号重建会话。
       clearRecommendationSessions()
       AppResult.Success(
         DevicePollResult.Success(
@@ -2790,28 +2642,20 @@ class DefaultGitNoteRepository(
 
   /**
    * 把各列表的 RepoCardRow 统一转成 RepoCard，并在“预翻译仓库描述”开启时填入当前有效的译文。
-   * 发现页会额外传入推荐理由 Flow；其它列表使用默认空映射，卡片上不会出现推荐标签。
    */
   private fun observeCards(
     rows: Flow<List<RepoCardRow>>,
-    reasons: Flow<Map<Long, RecommendationReason>> = flowOf(emptyMap()),
   ): Flow<List<RepoCard>> =
     combine(
       rows.map { list -> list.map { it.toRepoCard() } },
       observeSettings(),
       descriptionTranslations,
       descriptionRefreshTick,
-      reasons,
-    ) { cards, settings, translations, _, reasonByRepo ->
-      val described =
-        if (!settings.translateRepoDescriptions) {
-          cards
-        } else {
-          cards.map { card -> card.withDescriptionTranslation(settings, translations) }
-        }
-      described.map { card ->
-        val reason = reasonByRepo[card.repo.id]
-        if (reason == null) card else card.copy(recommendationReason = reason)
+    ) { cards, settings, translations, _ ->
+      if (settings.translateRepoDescriptions) {
+        cards.map { card -> card.withDescriptionTranslation(settings, translations) }
+      } else {
+        cards
       }
     }
 
@@ -3190,37 +3034,19 @@ class DefaultGitNoteRepository(
     val text: String,
   )
 
-  private data class RecommendationDataset(
-    val profile: RecommendationProfile,
-    val excludedIds: Set<Long>,
-  )
-
-  private class RecommendationTypeState(
-    val category: DiscoverCategory,
-  ) {
-    /** 下一次要向 GitHub 取的分页，从 1 开始。 */
+  private class RecommendationTypeState(val query: String) {
     var nextPage: Int = 1
-    /** 该类型已达到 GitHub 查询边界。 */
     var exhausted: Boolean = false
-    /** 已召回但尚未展示的候选；展示时按画像重新排序并取配额。 */
     val buffer: MutableList<Repository> = mutableListOf()
   }
 
   private class RecommendationSession(
-    val category: DiscoverCategory,
-    val profile: RecommendationProfile,
     val types: List<RecommendationTypeState>,
-    /** 已收藏、已 Star、已隐藏：硬排除，不进入候选。 */
     val excludedIds: Set<Long>,
-    /** 上一轮会话展示过的仓库：不排除，只在排序时降权，帮助下拉刷新优先出现新内容。 */
-    val penalizedIds: Set<Long>,
+    var firstPage: Int,
   ) {
-    /** 本会话所有 type 已经召回过的 repo.id，用于跨 type 去重与避免重复翻到同一条。 */
+    /** 已召回仓库的 ID，用于跨查询和分页去重。 */
     val knownIds: MutableSet<Long> = HashSet()
-    val servedIds: MutableSet<Long> = HashSet()
-    /** 本会话当前连续服务的第一页。进程重启后可从 N+1 续接。 */
-    var firstPage: Int = 1
-    /** 本会话按当前页编号已经服务过的页数；与 [firstPage] 共同确定可复用/已展示的页范围。 */
     var servedPages: Int = 0
   }
 

@@ -7,17 +7,16 @@ import java.util.Locale
 data class DiscoverCategory private constructor(
   val key: String,
   val topic: String?,
-  val minStars: Int? = null,
   val customLabel: String? = null,
 ) : Serializable {
   companion object {
     val FOR_YOU = DiscoverCategory("for_you", null)
-    val AI_TOOLS = DiscoverCategory("ai_tools", "ai", 200)
-    val PRODUCTIVITY = DiscoverCategory("productivity", "productivity", 100)
+    val AI_TOOLS = DiscoverCategory("ai_tools", "ai")
+    val PRODUCTIVITY = DiscoverCategory("productivity", "productivity")
     val LIFESTYLE = DiscoverCategory("lifestyle", "lifestyle")
-    val DESIGN = DiscoverCategory("design", "design", 100)
-    val DEVELOPMENT = DiscoverCategory("development", "developer-tools", 200)
-    val FUN = DiscoverCategory("fun", "fun", 50)
+    val DESIGN = DiscoverCategory("design", "design")
+    val DEVELOPMENT = DiscoverCategory("development", "developer-tools")
+    val FUN = DiscoverCategory("fun", "fun")
     val ANDROID = DiscoverCategory("android", "android")
     val IOS = DiscoverCategory("ios", "ios")
     val WEB = DiscoverCategory("web", "web")

@@ -45,6 +45,9 @@ abstract class SearchDao {
   @Query("DELETE FROM search_page_cache WHERE cache_key = :cacheKey")
   abstract suspend fun deletePage(cacheKey: String): Int
 
+  @Query("DELETE FROM search_page_cache WHERE query_text = :query")
+  abstract suspend fun deletePagesForQuery(query: String)
+
   @Query("DELETE FROM search_page_cache WHERE expires_at < :now")
   abstract suspend fun deleteExpiredPages(now: Long): Int
 

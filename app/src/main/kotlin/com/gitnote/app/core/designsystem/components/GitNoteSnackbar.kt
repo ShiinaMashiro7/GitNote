@@ -26,7 +26,7 @@ import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 
 /**
  * GitNote 统一的 Snackbar 皮肤：白色圆角卡片、描边与轻阴影，正文用墨色，操作（如“撤销”）用品牌红。
- * 不使用 Material 默认的深色反色条，避免“已刷新”“不感兴趣”等提示与浅色主题割裂。
+ * 不使用 Material 默认的深色反色条，避免“已刷新”“项目已隐藏”等提示与浅色主题割裂。
  * 页面只负责把 Host 对齐到顶部/底部；边距由这里统一处理。
  */
 @Composable

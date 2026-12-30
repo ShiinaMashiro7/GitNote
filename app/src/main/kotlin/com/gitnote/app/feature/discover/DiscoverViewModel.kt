@@ -43,8 +43,7 @@ class DiscoverViewModel(
 
   private val tabSnapshots = HashMap<DiscoverCategory, TabSnapshot>()
 
-  /** 本进程里点过“不感兴趣”的仓库：只过滤展示，不改写页缓存；撤销后能回到原位置。 */
-  private val dismissedRecommendationIds = MutableStateFlow<Set<Long>>(emptySet())
+  private var hiddenRepoIds: Set<Long> = emptySet()
   /** 喜好范围变化后旧会话已丢弃；下次回到“推荐”需强制重建，不能复用旧范围的磁盘页。 */
   private var interestScopeDirty = false
   /** 区分首次观察到的已保存喜好与用户之后的实际修改，避免进入页面时重复刷新。 */
@@ -60,7 +59,7 @@ class DiscoverViewModel(
 
   /** 当前 tab 已订阅的页；页号 -> 收集协程。加载更多只新增一页，旧页订阅保持不动。 */
   private val pageJobs = HashMap<Int, Job>()
-  /** 当前 tab 每一页最新一次 Room 发射；保留未经过滤的数据，撤销“不感兴趣”时可恢复原位置。 */
+  /** 当前 tab 每一页最新一次 Room 发射。 */
   private val pageCards = HashMap<Int, List<RepoCard>>()
   /** 当前 tab 已加载的页数；与 [pageCards] 的 1..loadedPages 一一对应。 */
   private var loadedPages = 0
@@ -95,7 +94,10 @@ class DiscoverViewModel(
       }
     }
     viewModelScope.launch {
-      dismissedRecommendationIds.collect { renderCardsIfReady() }
+      repository.observeHiddenRepoIds().collect {
+        hiddenRepoIds = it
+        renderCardsIfReady()
+      }
     }
     // 仓库先校验第 1 页缓存，再展示订阅到的内容。
     refresh(force = false)
@@ -128,7 +130,7 @@ class DiscoverViewModel(
     _state.update {
       it.copy(
         category = category,
-        cards = restored?.cards ?: emptyList(),
+        cards = restored?.cards.orEmpty().filterNot { it.repo.id in hiddenRepoIds },
         isInitialLoading = restored == null,
         isRefreshing = false,
         isLoadingMore = false,
@@ -161,7 +163,7 @@ class DiscoverViewModel(
   }
 
   /**
-   * 保存“调整兴趣”。只影响“推荐”的范围；空数组恢复自动推断。
+   * 保存“调整兴趣”。只影响“推荐”的范围；空数组恢复综合推荐。
    * 选择变化时会丢弃仓库层旧会话，并在当前正停留在“推荐”时立即重建第 1 页；
    * 若当前在分类 tab，则下次回到“推荐”再强制重建，避免复用旧兴趣范围的磁盘页。
    */
@@ -287,15 +289,13 @@ class DiscoverViewModel(
   }
 
   /**
-   * 推荐卡片“不感兴趣”：只记录推荐负反馈，不写入 Library 的隐藏列表。
-   * 当前页立即过滤该仓库（不改写缓存页，撤销可恢复原位置）；下一次推荐会话起它不再出现。
+   * 发现页与详情共用隐藏记录，列表由 Room 更新，可立即撤销。
    */
   fun dismissRecommendation(repoId: Long) {
     if (repoId <= 0L) return
     viewModelScope.launch {
-      when (val result = safeCall { repository.dismissRecommendation(repoId) }) {
+      when (val result = safeCall { repository.setHidden(repoId, true) }) {
         is AppResult.Success -> {
-          dismissedRecommendationIds.update { it + repoId }
           _state.update { it.copy(recommendationNotice = RecommendationNotice.Dismissed(repoId)) }
         }
         is AppResult.Failure ->
@@ -304,13 +304,12 @@ class DiscoverViewModel(
     }
   }
 
-  /** 撤销“不感兴趣”：恢复当前页对应卡片，并让后续推荐会话重新考虑它。 */
+  /** 撤销隐藏：恢复当前页对应卡片，并让后续推荐会话重新考虑它。 */
   fun undoDismissRecommendation(repoId: Long) {
     if (repoId <= 0L) return
     viewModelScope.launch {
-      when (val result = safeCall { repository.restoreRecommendation(repoId) }) {
+      when (val result = safeCall { repository.setHidden(repoId, false) }) {
         is AppResult.Success -> {
-          dismissedRecommendationIds.update { it - repoId }
           _state.update { it.copy(recommendationNotice = null) }
         }
         is AppResult.Failure ->
@@ -319,7 +318,7 @@ class DiscoverViewModel(
     }
   }
 
-  /** UI 展示完“不感兴趣”的结果提示后调用。 */
+  /** UI 展示完隐藏操作的结果提示后调用。 */
   fun consumeRecommendationNotice() {
     _state.update { it.copy(recommendationNotice = null) }
   }
@@ -451,13 +450,12 @@ class DiscoverViewModel(
     for (page in 1..pages) {
       if (!pageCards.containsKey(page)) return
     }
-    val dismissed = dismissedRecommendationIds.value
     val cards =
       (1..pages)
         .asSequence()
         .flatMap { page -> pageCards[page].orEmpty().asSequence() }
+        .filterNot { it.repo.id in hiddenRepoIds }
         .distinctBy { it.repo.id }
-        .filterNot { it.repo.id in dismissed }
         .toList()
     if (cards != _state.value.cards) {
       _state.update { it.copy(cards = cards) }

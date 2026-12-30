@@ -72,7 +72,7 @@ class ProfileViewModelTest {
     assertEquals(2, state.savedCount)
     assertEquals(3, state.historyCount)
     assertEquals(1, state.hiddenCount)
-    assertEquals(5, state.aiCacheCount)
+    assertEquals(5, state.cacheStats?.aiResultCount)
     assertEquals("deepseek-chat", state.settings.model)
     assertFalse(state.settings.recordHistory)
     assertEquals(41_943_040L, state.cacheStats?.databaseBytes)
@@ -111,7 +111,6 @@ class ProfileViewModelTest {
     assertEquals(ProfileNotice.CacheCleared, state.notice)
     assertNull(state.pendingConfirmation)
     assertNull(state.busy)
-    assertEquals(0, state.aiCacheCount)
     assertEquals(512L, state.cacheStats?.databaseBytes)
   }
 
@@ -405,7 +404,7 @@ class ProfileViewModelTest {
     runCurrent()
 
     assertNull(vm.uiState.value.statsError)
-    assertEquals(2, vm.uiState.value.aiCacheCount)
+    assertEquals(2, vm.uiState.value.cacheStats!!.aiResultCount)
     assertEquals(4_096L, vm.uiState.value.cacheStats?.databaseBytes)
     assertEquals(2, repo.statsCalls)
   }

@@ -74,17 +74,13 @@ open class FakeGitNoteRepository : GitNoteRepository {
 
   override fun observeHiddenRepos(): Flow<List<RepoCard>> = emptyFlow()
 
+  override fun observeHiddenRepoIds(): Flow<Set<Long>> = emptyFlow()
+
   override fun observeHistory(): Flow<List<HistoryItem>> = emptyFlow()
 
   override suspend fun setSaved(repoId: Long, saved: Boolean): AppResult<Unit> = notStubbed("setSaved")
 
   override suspend fun setHidden(repoId: Long, hidden: Boolean): AppResult<Unit> = notStubbed("setHidden")
-
-  override suspend fun dismissRecommendation(repoId: Long): AppResult<Unit> =
-    notStubbed("dismissRecommendation")
-
-  override suspend fun restoreRecommendation(repoId: Long): AppResult<Unit> =
-    notStubbed("restoreRecommendation")
 
   override suspend fun removeHistory(repoId: Long) = notStubbedUnit("removeHistory")
 

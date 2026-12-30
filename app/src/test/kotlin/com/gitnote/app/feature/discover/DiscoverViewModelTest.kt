@@ -61,6 +61,7 @@ private class TestRepository : FakeGitNoteRepository() {
   var refreshHandler: suspend (String, SearchSort, Int, Boolean) -> AppResult<PageResult> =
     { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = false)) }
   var setSavedHandler: suspend (Long, Boolean) -> AppResult<Unit> = { _, _ -> AppResult.Success(Unit) }
+  private val hiddenIds = MutableStateFlow<Set<Long>>(emptySet())
   val dismissCalls = mutableListOf<Long>()
   val restoreCalls = mutableListOf<Long>()
   var dismissHandler: suspend (Long) -> AppResult<Unit> = { AppResult.Success(Unit) }
@@ -79,6 +80,8 @@ private class TestRepository : FakeGitNoteRepository() {
     observeCalls += query to page
     return pageFlow(query, page)
   }
+
+  override fun observeHiddenRepoIds(): Flow<Set<Long>> = hiddenIds
 
   override fun observeHomeChannels(): Flow<List<DiscoverCategory>> = homeChannelsFlow
 
@@ -118,15 +121,20 @@ private class TestRepository : FakeGitNoteRepository() {
     return setSavedHandler(repoId, saved)
   }
 
-  override suspend fun dismissRecommendation(repoId: Long): AppResult<Unit> {
-    dismissCalls += repoId
-    return dismissHandler(repoId)
+  override suspend fun setHidden(repoId: Long, hidden: Boolean): AppResult<Unit> {
+    val result = if (hidden) {
+      dismissCalls += repoId
+      dismissHandler(repoId)
+    } else {
+      restoreCalls += repoId
+      restoreHandler(repoId)
+    }
+    if (result is AppResult.Success) {
+      hiddenIds.value = if (hidden) hiddenIds.value + repoId else hiddenIds.value - repoId
+    }
+    return result
   }
 
-  override suspend fun restoreRecommendation(repoId: Long): AppResult<Unit> {
-    restoreCalls += repoId
-    return restoreHandler(repoId)
-  }
 }
 
 private fun repoCard(id: Long, saved: Boolean = false, owner: String = "owner$id"): RepoCard =

@@ -8,7 +8,6 @@ import com.gitnote.app.core.common.DiscoverCategory
 import com.gitnote.app.core.common.FeedQueries
 import com.gitnote.app.core.common.TimeProvider
 import com.gitnote.app.core.model.AppSettings
-import com.gitnote.app.core.model.RecommendationReason
 import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.data.local.GitNoteDatabase
 import com.gitnote.app.data.remote.ai.AiClient
@@ -40,10 +39,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * 回归：推荐每次只取“一页固定条数”（推荐 6 个 type × 4 条 = 24；分类 1 个 type × 24 条），
- * 不预取上百条候选；并且下拉刷新换了新批次后，旧的后续页缓存不能被再次返回。
- */
+/** 覆盖发现页的 GitHub 查询、候选队列、缓存续接和隐藏。 */
 @RunWith(AndroidJUnit4::class)
 class RecommendationCacheRepositoryTest {
   private lateinit var context: Context
@@ -53,7 +49,7 @@ class RecommendationCacheRepositoryTest {
   private val now = 1_800_000_000_000L
   private val requestPaths = CopyOnWriteArrayList<String>()
   private val requestCounter = AtomicInteger(0)
-  /** 需要模拟某个 type 稀疏时设置：该 topic 每次都只返回这个数量的候选（小于请求量会让它 exhausted）。 */
+  /** 指定一个 Topic，使其每次只返回少量候选。 */
   private var sparseTopic: String? = null
   private var sparseItemCount: Int? = null
   private val typeIndexByTopic =
@@ -65,6 +61,7 @@ class RecommendationCacheRepositoryTest {
       "developer-tools" to 4,
       "fun" to 5,
       "computer-vision" to 6,
+      null to 7,
     )
 
   @Before
@@ -97,9 +94,9 @@ class RecommendationCacheRepositoryTest {
                 "owner": {"login": "owner$id", "id": $id},
                 "description": "topic $topic page $page",
                 "language": "Kotlin",
-                "stargazers_count": ${1000 - i},
+                "stargazers_count": ${i + 1},
                 "forks_count": 1,
-                "topics": ["$topic"],
+                "topics": ${if (topic == null) "[]" else "[\"$topic\"]"},
                 "default_branch": "main",
                 "html_url": "https://github.com/owner$id/repo$id",
                 "is_archived": false
@@ -130,7 +127,10 @@ class RecommendationCacheRepositoryTest {
 
   private fun baseUrl(): String = server.url("/").toString().trimEnd('/')
 
-  private class MemorySettingsStore(initial: AppSettings = AppSettings()) : SettingsStore {
+  private class MemorySettingsStore(
+    initial: AppSettings,
+    var legacyDismissedIds: Set<Long>,
+  ) : SettingsStore {
     private val state = MutableStateFlow(initial)
 
     override val settings: Flow<AppSettings> = state
@@ -168,6 +168,12 @@ class RecommendationCacheRepositoryTest {
     override fun observeSelectedInterests(): Flow<List<DiscoverCategory>> =
       state.map { it.selectedInterests }
 
+    override suspend fun getLegacyDismissedRepoIds(): Set<Long> = legacyDismissedIds
+
+    override suspend fun removeLegacyDismissedRepoIds(repoIds: Set<Long>) {
+      legacyDismissedIds -= repoIds
+    }
+
     override suspend fun setSelectedInterests(categories: List<DiscoverCategory>) {
       state.value = state.value.copy(selectedInterests = categories)
     }
@@ -176,6 +182,10 @@ class RecommendationCacheRepositoryTest {
   private fun repository(
     interests: List<DiscoverCategory> = emptyList(),
     customTags: List<DiscoverCategory> = emptyList(),
+    settings: SettingsStore = MemorySettingsStore(
+      AppSettings(selectedInterests = interests, customTags = customTags),
+      emptySet(),
+    ),
   ): DefaultGitNoteRepository {
     val secrets =
       object : SecretStore {
@@ -189,7 +199,6 @@ class RecommendationCacheRepositoryTest {
 
         override suspend fun clearAll() = Unit
       }
-    val settings = MemorySettingsStore(AppSettings(selectedInterests = interests, customTags = customTags))
     val github =
       GitHubClient(
         httpClient = http,
@@ -208,6 +217,28 @@ class RecommendationCacheRepositoryTest {
       aiClient = AiClient(http),
       timeProvider = TimeProvider { now },
     )
+  }
+
+  @Test
+  fun legacyDismissal_canBeRestoredFromHiddenProjectsAfterUpgrade(): Unit = runBlocking {
+    val category = DiscoverCategory.AI_TOOLS
+    val query = FeedQueries.discoverQuery(category)
+    val sort = FeedQueries.discoverSort(category)
+    val initial = repository()
+    assertTrue(initial.refreshFeed(query, sort, page = 1, force = false) is AppResult.Success)
+    val originalIds = initial.observeFeed(query, sort, page = 1).first().map { it.repo.id }
+    val dismissed = originalIds.first()
+    val settings = MemorySettingsStore(AppSettings(), setOf(dismissed))
+    val upgraded = repository(settings = settings)
+    upgraded.ensureInitialized()
+
+    assertTrue(settings.legacyDismissedIds.isEmpty())
+    assertEquals(listOf(dismissed), upgraded.observeHiddenRepos().first().map { it.repo.id })
+    assertEquals(originalIds - dismissed, upgraded.observeFeed(query, sort, page = 1).first().map { it.repo.id })
+
+    assertTrue(upgraded.setHidden(dismissed, false) is AppResult.Success)
+    assertTrue(upgraded.observeHiddenRepos().first().isEmpty())
+    assertEquals(originalIds, upgraded.observeFeed(query, sort, page = 1).first().map { it.repo.id })
   }
 
   private fun assertEveryRequestHasPerPage(expected: Int) {
@@ -233,7 +264,7 @@ class RecommendationCacheRepositoryTest {
       })
       val cards = repo.observeFeed(query, sort, 1).first()
       assertTrue(cards.isNotEmpty())
-      assertTrue(cards.all { it.recommendationReason == RecommendationReason.Category(tag) })
+      assertTrue(cards.all { tag.topic in it.repo.topics })
     }
   }
 
@@ -242,21 +273,19 @@ class RecommendationCacheRepositoryTest {
     runBlocking {
       val query = FeedQueries.discoverQuery(DiscoverCategory.FOR_YOU)
       val sort = FeedQueries.discoverSort(DiscoverCategory.FOR_YOU)
-      val repo = repository()
+      val repo = repository(FeedQueries.DEFAULT_HOME_CHANNELS)
 
-      // 自动推断冷启动：默认 4 个 type，每页配额 6；一次装填 8 页 = 192 条候选
-      // → 每个 type 请求 per_page=48，共 4 个 Search 请求。界面第 1 页仍然只展示 24 条，剩余 7 页留在队列。
+      // 四个已选主题各取 48 条，队列每次只交付 24 条。
       val first = repo.refreshFeed(query, sort, page = 1, force = false)
       assertTrue("expected success but was $first", first is AppResult.Success)
       assertEquals(4, requestCounter.get())
       assertEveryRequestHasPerPage(48)
       val firstIds = repo.observeFeed(query, sort, 1).first().map { it.repo.id }
       assertEquals(24, firstIds.size)
-      assertEquals(24, firstIds.toSet().size)
-      val firstCards = repo.observeFeed(query, sort, 1).first()
-      assertTrue(firstCards.all { it.recommendationReason != null })
-      assertTrue(firstCards.any { it.recommendationReason is RecommendationReason.Category })
-      assertTrue(firstCards.none { it.recommendationReason is RecommendationReason.Topic })
+      assertEquals(
+        listOf(0, 1, 3, 4).flatMap { index -> (0L until 6L).map { 100_000L + index * 10_000L + it } },
+        firstIds,
+      )
 
       // 第 2～8 页都从同一批原始候选队列临时拼接，不联网；每页严格 24 条且不重复。
       val shown = firstIds.toMutableSet()
@@ -332,7 +361,7 @@ class RecommendationCacheRepositoryTest {
       sparseItemCount = 20
       val query = FeedQueries.discoverQuery(DiscoverCategory.FOR_YOU)
       val sort = FeedQueries.discoverSort(DiscoverCategory.FOR_YOU)
-      val repo = repository()
+      val repo = repository(FeedQueries.DEFAULT_HOME_CHANNELS)
       val shown = HashSet<Long>()
       for (page in 1..7) {
         val result = repo.refreshFeed(query, sort, page = page, force = false)
@@ -467,14 +496,17 @@ class RecommendationCacheRepositoryTest {
       assertEquals(setOf("productivity"), secondCards.flatMap { it.repo.topics }.toSet())
       assertTrue(cards.map { it.repo.id }.intersect(secondCards.map { it.repo.id }.toSet()).isEmpty())
 
-      // 清空喜好：恢复自动推断（冷启动 → 默认 4 个 type，每页 6 条、每个 type 一批 48 条）。
+      // 清空喜好后按新范围取数，即使应用在此时重启。
       assertTrue(repo.setSelectedInterests(emptyList()) is AppResult.Success)
       requestPaths.clear()
       requestCounter.set(0)
-      val third = repo.refreshFeed(query, sort, page = 1, force = false)
+      val third = repository().refreshFeed(query, sort, page = 1, force = false)
       assertTrue("expected success but was $third", third is AppResult.Success)
-      assertEquals(4, requestCounter.get())
-      assertEveryRequestHasPerPage(48)
+      assertEquals(2, requestCounter.get())
+      assertEveryRequestHasPerPage(96)
+      assertTrue(requestPaths.all {
+        server.url(it).queryParameter("q") == "archived:false fork:false"
+      })
       assertEquals(24, repo.observeFeed(query, sort, 1).first().size)
 
       // 喜好最多 4 个：仓库层会去重/过滤并截断到内置顺序的前 4 个。
@@ -529,13 +561,11 @@ class RecommendationCacheRepositoryTest {
       assertEquals(2, requestCounter.get())
       val cards = restarted.observeFeed(query, sort, 1).first()
       assertEquals(24, cards.size)
-      assertTrue(cards.all { it.recommendationReason != null })
 
       // 在分类 tab 上调整“兴趣”只影响“推荐”，当前分类已显示的理由标签不应被清空。
       assertTrue(restarted.setSelectedInterests(listOf(DiscoverCategory.DESIGN)) is AppResult.Success)
       val afterInterestChange = restarted.observeFeed(query, sort, 1).first()
       assertEquals(24, afterInterestChange.size)
-      assertTrue(afterInterestChange.all { it.recommendationReason != null })
       assertFalse(
         "category results should not leak into the global recommendation feed",
         restarted.observeFeed(FeedQueries.discoverQuery(DiscoverCategory.FOR_YOU), sort, 1).first().isNotEmpty(),

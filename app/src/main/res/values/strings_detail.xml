@@ -90,6 +90,6 @@
     <string name="detail_action_failed_save">收藏操作失败，请重试</string>
     <string name="detail_action_failed_hide">隐藏失败，请重试</string>
     <string name="detail_hide_title">隐藏这个项目？</string>
-    <string name="detail_hide_message">隐藏后，该项目不再出现在发现和热门中，可在“我的”页面恢复。</string>
+    <string name="detail_hide_message">隐藏后，可在「我的 → 已隐藏项目」恢复。</string>
     <string name="detail_hide_confirm">隐藏</string>
 </resources>

@@ -4,7 +4,7 @@ import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.DiscoverCategory
 import com.gitnote.app.core.model.RepoCard
 
-/** 推荐里一次“不感兴趣”操作的结果，由 UI 以 Snackbar 展示并消费。 */
+/** 发现页隐藏操作的结果，由 UI 以 Snackbar 展示并消费。 */
 sealed interface RecommendationNotice {
   /** 已成功拒绝该仓库；Snackbar 提供撤销。 */
   data class Dismissed(val repoId: Long) : RecommendationNotice
@@ -45,11 +45,11 @@ data class DiscoverUiState(
   val bookmarkFailed: Boolean = false,
   /** 用户主动刷新成功的一次性提示标记；由 UI 消费后调用 consumeNotice 清除。 */
   val refreshSucceeded: Boolean = false,
-  /** 推荐“不感兴趣”的一次性结果；由 UI 消费后调用 consumeRecommendationNotice 清除。 */
+  /** 隐藏操作的一次性结果；由 UI 消费后调用 consumeRecommendationNotice 清除。 */
   val recommendationNotice: RecommendationNotice? = null,
-  /** 设置里“喜好设置”的有序数组；空数组表示自动推断。只作用于“推荐”。 */
+  /** 设置里“喜好设置”的有序数组；空数组表示综合推荐。只作用于“推荐”。 */
   val selectedInterests: List<DiscoverCategory> = emptyList(),
-  /** 主页顶部频道（有序、不含固定的“推荐”）；只控制 tab 可见性/顺序，不影响推荐算法。 */
+  /** 主页顶部频道（有序、不含固定的“推荐”）；只控制 tab 可见性/顺序，不影响推荐范围。 */
   val homeChannels: List<DiscoverCategory> = com.gitnote.app.core.common.FeedQueries.DEFAULT_HOME_CHANNELS,
   /** 递增信号：下拉刷新成功或切换频道后，列表滚动回顶部并重置底部加载锁。 */
   val scrollToTopTick: Long = 0,

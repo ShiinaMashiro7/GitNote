@@ -96,7 +96,7 @@ class HotViewModel(
     )
   }
 
-  /** 切换数据来源（仓库趋势榜 / 区间涨星榜）：保留时间范围、清空旧来源卡片并重新加载。 */
+  /** 切换数据来源（仓库趋势榜 / 高星仓库）：保留时间范围、清空旧来源卡片并重新加载。 */
   fun selectSource(source: HotSource) {
     val current = _state.value
     if (source == current.source) return

@@ -33,6 +33,12 @@ abstract class LocalStateDao {
   @Query(HIDDEN_REPOS_QUERY)
   abstract suspend fun getHiddenRepos(): List<RepoCardRow>
 
+  @Query("SELECT repo_id FROM local_repo_state WHERE hidden = 1")
+  abstract suspend fun getHiddenRepoIds(): List<Long>
+
+  @Query("SELECT repo_id FROM local_repo_state WHERE hidden = 1")
+  abstract fun observeHiddenRepoIds(): Flow<List<Long>>
+
   @Query("SELECT * FROM local_repo_state WHERE repo_id = :repoId LIMIT 1")
   abstract suspend fun getLocalState(repoId: Long): LocalRepoStateEntity?
 

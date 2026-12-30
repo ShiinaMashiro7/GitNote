@@ -113,7 +113,6 @@ fun ProfileRoute(
     onConnectGitHub = onOpenGitHubAuth,
     onOpenSaved = onOpenLibrary,
     onOpenHistory = onOpenHistory,
-    onOpenAiCache = onOpenAiSettings,
     onOpenHidden = onOpenHidden,
     onOpenAiSettings = onOpenAiSettings,
     onOpenNetworkSettings = onOpenNetworkSettings,
@@ -160,7 +159,6 @@ internal fun ProfileScreen(
   onConnectGitHub: () -> Unit,
   onOpenSaved: () -> Unit,
   onOpenHistory: () -> Unit,
-  onOpenAiCache: () -> Unit,
   onOpenHidden: () -> Unit,
   onOpenAiSettings: () -> Unit,
   onOpenNetworkSettings: () -> Unit,
@@ -192,10 +190,8 @@ internal fun ProfileScreen(
       StatsRow(
         savedCount = state.savedCount,
         historyCount = state.historyCount,
-        aiCacheCount = state.aiCacheCount,
         onOpenSaved = onOpenSaved,
         onOpenHistory = onOpenHistory,
-        onOpenAiCache = onOpenAiCache,
       )
       SectionGap()
 
@@ -205,13 +201,6 @@ internal fun ProfileScreen(
 
       SectionGap()
       ProfileSection(title = stringResource(R.string.profile_section_browse)) {
-        ProfileRow(
-          icon = GitNoteIcons.History,
-          title = stringResource(R.string.profile_row_history),
-          hint = stringResource(R.string.profile_hint_item_count, state.historyCount),
-          onClick = onOpenHistory,
-          showDivider = true,
-        )
         ProfileRow(
           icon = GitNoteIcons.Hide,
           title = stringResource(R.string.profile_row_hidden),
@@ -258,7 +247,7 @@ internal fun ProfileScreen(
         val preferenceLabels = state.settings.selectedInterests.map { discoverCategoryLabel(it) }
         val preferenceHint =
           if (preferenceLabels.isEmpty()) {
-            stringResource(R.string.profile_hint_preferences_auto)
+            stringResource(R.string.profile_hint_preferences_general)
           } else {
             preferenceLabels.joinToString("、")
           }
@@ -744,10 +733,8 @@ private fun AiUsageSummaryRow(label: String, value: String, muted: Boolean = fal
 private fun StatsRow(
   savedCount: Int,
   historyCount: Int,
-  aiCacheCount: Int,
   onOpenSaved: () -> Unit,
   onOpenHistory: () -> Unit,
-  onOpenAiCache: () -> Unit,
 ) {
   Row(modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 20.dp)) {
     StatItem(
@@ -762,13 +749,6 @@ private fun StatsRow(
       label = stringResource(R.string.profile_stat_history),
       onClickLabel = stringResource(R.string.profile_stat_open_history),
       onClick = onOpenHistory,
-      modifier = Modifier.weight(1f),
-    )
-    StatItem(
-      value = aiCacheCount.toString(),
-      label = stringResource(R.string.profile_stat_ai),
-      onClickLabel = stringResource(R.string.profile_stat_open_ai),
-      onClick = onOpenAiCache,
       modifier = Modifier.weight(1f),
     )
   }

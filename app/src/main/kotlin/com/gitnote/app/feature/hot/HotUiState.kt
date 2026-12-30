@@ -8,7 +8,7 @@ import com.gitnote.app.core.model.RepoCard
 /**
  * 热门时间榜的不可变 UI 状态。
  *
- * [source] 决定数据来源：Trending 为仓库趋势榜（GitHub Trending），区间涨星榜为原有的 Search API 榜单。
+ * [source] 决定数据来源：Trending 为仓库趋势榜（GitHub Trending），高星仓库为原有的 Search API 榜单。
  * 不保存或展示任何虚假的期间增长量。
  */
 data class HotUiState(

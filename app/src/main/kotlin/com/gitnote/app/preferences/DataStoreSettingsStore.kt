@@ -149,7 +149,7 @@ class DataStoreSettingsStore(
     dataStore.edit { prefs -> prefs.remove(KEY_RECENT_SEARCHES) }
   }
 
-  override suspend fun getDismissedRecommendationIds(): Set<Long> =
+  override suspend fun getLegacyDismissedRepoIds(): Set<Long> =
     dataStore.data
       .catch { e ->
         if (e is IOException) emit(emptyPreferences()) else throw e
@@ -158,27 +158,14 @@ class DataStoreSettingsStore(
       .first()
       .toSet()
 
-  override suspend fun dismissRecommendation(repoId: Long) {
-    if (repoId <= 0L) return
+  override suspend fun removeLegacyDismissedRepoIds(repoIds: Set<Long>) {
+    if (repoIds.isEmpty()) return
     dataStore.edit { prefs ->
-      val current = decodeDismissed(prefs[KEY_DISMISSED_RECOMMENDATIONS])
-      if (repoId in current) return@edit
-      // 保留最近 500 个拒绝记录；旧记录被淘汰后对应仓库可重新进入候选。
-      val next = (current + repoId).takeLast(MAX_DISMISSED_RECOMMENDATIONS)
-      prefs[KEY_DISMISSED_RECOMMENDATIONS] = encodeDismissed(next)
-    }
-  }
-
-  override suspend fun restoreRecommendation(repoId: Long) {
-    if (repoId <= 0L) return
-    dataStore.edit { prefs ->
-      val current = decodeDismissed(prefs[KEY_DISMISSED_RECOMMENDATIONS])
-      if (repoId !in current) return@edit
-      val next = current - repoId
-      if (next.isEmpty()) {
+      val remaining = decodeDismissed(prefs[KEY_DISMISSED_RECOMMENDATIONS]).filterNot { it in repoIds }
+      if (remaining.isEmpty()) {
         prefs.remove(KEY_DISMISSED_RECOMMENDATIONS)
       } else {
-        prefs[KEY_DISMISSED_RECOMMENDATIONS] = encodeDismissed(next)
+        prefs[KEY_DISMISSED_RECOMMENDATIONS] = encodeDismissed(remaining)
       }
     }
   }
@@ -293,7 +280,6 @@ class DataStoreSettingsStore(
       .getOrDefault(emptyList())
       .filter { it > 0L }
       .distinct()
-      .takeLast(MAX_DISMISSED_RECOMMENDATIONS)
   }
 
   private fun encodeDismissed(ids: List<Long>): String =
@@ -312,7 +298,6 @@ class DataStoreSettingsStore(
     private val KEY_SELECTED_INTERESTS = stringPreferencesKey("selected_interests_json")
     private val KEY_HOME_CHANNELS = stringPreferencesKey("home_channels_json")
     private val KEY_CUSTOM_TAGS = stringPreferencesKey("custom_discover_tags_json")
-    private const val MAX_DISMISSED_RECOMMENDATIONS: Int = 500
     private val KEY_AI_TOTAL_TOKENS = longPreferencesKey("ai_total_tokens")
     private val KEY_AI_TOTAL_COST_MICROS = longPreferencesKey("ai_total_cost_micros")
     private val KEY_AI_COST_REPORTED = booleanPreferencesKey("ai_cost_reported")

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -292,32 +294,22 @@ class SettingsAndSecretsTest {
   }
 
   @Test
-  fun settings_dismissedRecommendations_persistRestoreAndClearAll(): Unit = runBlocking {
-    val (store, file) = newSettingsStore()
-    assertTrue(store.getDismissedRecommendationIds().isEmpty())
-
-    store.dismissRecommendation(3L)
-    store.dismissRecommendation(1L)
-    store.dismissRecommendation(3L)
-    store.dismissRecommendation(0L)
-    assertEquals(setOf(3L, 1L), store.getDismissedRecommendationIds())
-
-    store.restoreRecommendation(3L)
-    store.restoreRecommendation(999L)
-    assertEquals(setOf(1L), store.getDismissedRecommendationIds())
-
-    // DataStore 同一文件同时只能有一个活动实例：先关掉旧 scope 再重开。
+  fun settings_legacyDismissals_canBeReadAndRemovedAfterMigration(): Unit = runBlocking {
+    val (initialStore, file) = newSettingsStore()
+    assertTrue(initialStore.getLegacyDismissedRepoIds().isEmpty())
     val oldScope = scopes.last()
     oldScope.cancel()
     oldScope.coroutineContext[Job]!!.join()
+
     val scope = CoroutineScope(Dispatchers.IO + SupervisorJob()).also { scopes.add(it) }
-    val reopened =
-      DataStoreSettingsStore(
-        PreferenceDataStoreFactory.create(scope = scope, produceFile = { file }),
-      )
-    assertEquals(setOf(1L), reopened.getDismissedRecommendationIds())
-    reopened.clearAll()
-    assertTrue(reopened.getDismissedRecommendationIds().isEmpty())
+    val preferences = PreferenceDataStoreFactory.create(scope = scope, produceFile = { file })
+    preferences.edit { it[stringPreferencesKey("dismissed_recommendations_json")] = "[3,1,3,0]" }
+    val store = DataStoreSettingsStore(preferences)
+    assertEquals(setOf(3L, 1L), store.getLegacyDismissedRepoIds())
+    store.removeLegacyDismissedRepoIds(setOf(3L, 999L))
+    assertEquals(setOf(1L), store.getLegacyDismissedRepoIds())
+    store.removeLegacyDismissedRepoIds(setOf(1L))
+    assertTrue(store.getLegacyDismissedRepoIds().isEmpty())
   }
 
   @Test
@@ -349,7 +341,7 @@ class SettingsAndSecretsTest {
       reopened.settings.first().selectedInterests,
     )
 
-    // 空数组恢复自动推断。
+    // 空数组恢复综合推荐。
     reopened.setSelectedInterests(emptyList())
     assertTrue(reopened.settings.first().selectedInterests.isEmpty())
 

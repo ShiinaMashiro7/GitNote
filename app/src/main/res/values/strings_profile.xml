@@ -10,10 +10,8 @@
 
     <string name="profile_stat_saved">本地收藏</string>
     <string name="profile_stat_history">最近看过</string>
-    <string name="profile_stat_ai">AI 速览</string>
     <string name="profile_stat_open_saved">查看本地收藏</string>
     <string name="profile_stat_open_history">查看最近看过</string>
-    <string name="profile_stat_open_ai">查看 AI 服务与缓存统计</string>
 
     <string name="profile_section_ai_usage">AI 累计用量</string>
     <string name="profile_row_ai_usage_tokens">累计 Token</string>
@@ -26,7 +24,6 @@
     <string name="profile_section_local_data">本地数据</string>
     <string name="profile_section_demo">演示数据</string>
 
-    <string name="profile_row_history">最近看过</string>
     <string name="profile_row_hidden">已隐藏项目</string>
     <string name="profile_row_ai">AI 服务</string>
     <string name="profile_row_record_history">记录浏览历史</string>
@@ -36,7 +33,6 @@
     <string name="profile_row_refresh_stats">刷新统计</string>
     <string name="profile_row_clear_personal">清除个人数据</string>
 
-    <string name="profile_hint_item_count">%1$d 个项目</string>
     <string name="profile_hint_count">%1$d 个</string>
     <string name="profile_hint_ai_not_configured">未配置</string>
     <string name="profile_hint_stats_refresh">刷新缓存占用</string>

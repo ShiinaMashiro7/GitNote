@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -102,10 +103,13 @@ fun CategoryPickerDialog(
   val atLimit = maxSelections != null && draft.size >= maxSelections
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    modifier = Modifier.fillMaxHeight(0.86f),
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    sheetGesturesEnabled = false,
     containerColor = GitNoteSurface,
+    dragHandle = null,
   ) {
-    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+    Column(Modifier.fillMaxHeight().padding(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 16.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier = Modifier.weight(1f), color = GitNoteInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         GitNoteIconButton(
@@ -114,7 +118,10 @@ fun CategoryPickerDialog(
           onClick = onDismiss,
         )
       }
-      Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+      Column(
+        Modifier.weight(1f).fillMaxWidth()
+          .verticalScroll(rememberScrollState(), overscrollEffect = null),
+      ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
             text = if (maxSelections == null) {
@@ -211,7 +218,7 @@ private fun AddCustomTagDialog(
     onDismissRequest = { if (!saving) onDismiss() },
     title = { Text(stringResource(R.string.category_picker_custom)) },
     text = {
-      Column {
+      Column(Modifier.verticalScroll(rememberScrollState(), overscrollEffect = null)) {
         OutlinedTextField(
           value = label,
           onValueChange = {
@@ -348,7 +355,7 @@ private fun CategoryGrid(
           val label = discoverCategoryLabel(category)
           val pinned = category == DiscoverCategory.FOR_YOU
           val activeDrag = drag?.takeIf { it.category == category }
-          val slot = sorted.indexOf(category)
+          val slot = if (drag == null) originalIndex else sorted.indexOf(category)
           val position = if (activeDrag == null) {
             Offset((slot % columns) * pitchX, (slot / columns) * pitchY)
           } else {

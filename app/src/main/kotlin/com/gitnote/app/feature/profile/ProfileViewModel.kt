@@ -51,7 +51,7 @@ sealed interface ProfileNotice {
  * “我的”页不可变状态。
  *
  * [savedCount]/[historyCount]/[hiddenCount]/[settings] 来自仓库 Flow，
- * [cacheStats] 由 [ProfileViewModel.refreshStats] 主动读取，[aiCacheCount] 即 AI 缓存数。
+ * [cacheStats] 由 [ProfileViewModel.refreshStats] 主动读取。
  */
 data class ProfileUiState(
   val account: Account? = null,
@@ -68,11 +68,7 @@ data class ProfileUiState(
   val demoAvailable: Boolean = false,
   val pendingConfirmation: ProfileConfirmation? = null,
   val notice: ProfileNotice? = null,
-) {
-  /** AI 速览/翻译的本地缓存条数。 */
-  val aiCacheCount: Int
-    get() = cacheStats?.aiResultCount ?: 0
-}
+)
 
 /**
  * “我的”页状态持有者。
