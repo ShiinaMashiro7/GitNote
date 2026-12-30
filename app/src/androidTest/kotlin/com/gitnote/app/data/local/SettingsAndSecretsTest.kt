@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.gitnote.app.core.common.DiscoverCategory
+import com.gitnote.app.core.common.FeedQueries
 import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.preferences.DataStoreSettingsStore
@@ -273,6 +275,143 @@ class SettingsAndSecretsTest {
     val cleared = store.settings.first()
     assertTrue(cleared.recentSearches.isEmpty())
     assertTrue(cleared.onboardingCompleted)
+  }
+
+  @Test
+  fun settings_dismissedRecommendations_persistRestoreAndClearAll(): Unit = runBlocking {
+    val (store, file) = newSettingsStore()
+    assertTrue(store.getDismissedRecommendationIds().isEmpty())
+
+    store.dismissRecommendation(3L)
+    store.dismissRecommendation(1L)
+    store.dismissRecommendation(3L)
+    store.dismissRecommendation(0L)
+    assertEquals(setOf(3L, 1L), store.getDismissedRecommendationIds())
+
+    store.restoreRecommendation(3L)
+    store.restoreRecommendation(999L)
+    assertEquals(setOf(1L), store.getDismissedRecommendationIds())
+
+    // DataStore 同一文件同时只能有一个活动实例：先关掉旧 scope 再重开。
+    val oldScope = scopes.last()
+    oldScope.cancel()
+    oldScope.coroutineContext[Job]!!.join()
+    val scope = CoroutineScope(Dispatchers.IO + SupervisorJob()).also { scopes.add(it) }
+    val reopened =
+      DataStoreSettingsStore(
+        PreferenceDataStoreFactory.create(scope = scope, produceFile = { file }),
+      )
+    assertEquals(setOf(1L), reopened.getDismissedRecommendationIds())
+    reopened.clearAll()
+    assertTrue(reopened.getDismissedRecommendationIds().isEmpty())
+  }
+
+  @Test
+  fun settings_selectedInterests_persistNormalizeAndClearAll(): Unit = runBlocking {
+    val (store, file) = newSettingsStore()
+    assertTrue(store.settings.first().selectedInterests.isEmpty())
+
+    // “推荐”本身不是可选喜好；保存时忽略它并保留用户排好的顺序。
+    store.setSelectedInterests(listOf(DiscoverCategory.DESIGN, DiscoverCategory.AI_TOOLS, DiscoverCategory.FOR_YOU))
+    assertEquals(
+      listOf(DiscoverCategory.DESIGN, DiscoverCategory.AI_TOOLS),
+      store.settings.first().selectedInterests,
+    )
+    assertEquals(
+      listOf(DiscoverCategory.DESIGN, DiscoverCategory.AI_TOOLS),
+      store.observeSelectedInterests().first(),
+    )
+
+    val oldScope = scopes.last()
+    oldScope.cancel()
+    oldScope.coroutineContext[Job]!!.join()
+    val scope = CoroutineScope(Dispatchers.IO + SupervisorJob()).also { scopes.add(it) }
+    val reopened =
+      DataStoreSettingsStore(
+        PreferenceDataStoreFactory.create(scope = scope, produceFile = { file }),
+      )
+    assertEquals(
+      listOf(DiscoverCategory.DESIGN, DiscoverCategory.AI_TOOLS),
+      reopened.settings.first().selectedInterests,
+    )
+
+    // 空数组恢复自动推断。
+    reopened.setSelectedInterests(emptyList())
+    assertTrue(reopened.settings.first().selectedInterests.isEmpty())
+
+    reopened.setSelectedInterests(listOf(DiscoverCategory.DEVELOPMENT))
+    reopened.clearAll()
+    assertTrue(reopened.settings.first().selectedInterests.isEmpty())
+  }
+
+  @Test
+  fun settings_preferredInterests_cappedAtFourInStableOrder(): Unit = runBlocking {
+    val (store, _) = newSettingsStore()
+    store.setSelectedInterests(DiscoverCategory.entries.toList())
+    assertEquals(
+      listOf(
+        DiscoverCategory.AI_TOOLS,
+        DiscoverCategory.PRODUCTIVITY,
+        DiscoverCategory.LIFESTYLE,
+        DiscoverCategory.DESIGN,
+      ),
+      store.settings.first().selectedInterests,
+    )
+  }
+
+  @Test
+  fun settings_homeChannels_defaultOrderedDuplicatesEmptyAndClearAll(): Unit = runBlocking {
+    val (store, file) = newSettingsStore()
+    assertEquals(FeedQueries.DEFAULT_HOME_CHANNELS, store.settings.first().homeChannels)
+
+    // 有序、去重、过滤“推荐”、最多 4 个；与喜好数组互不影响。
+    store.setHomeChannels(
+      listOf(
+        DiscoverCategory.DESIGN,
+        DiscoverCategory.AI_TOOLS,
+        DiscoverCategory.DESIGN,
+        DiscoverCategory.FOR_YOU,
+        DiscoverCategory.LIFESTYLE,
+        DiscoverCategory.FUN,
+        DiscoverCategory.DEVELOPMENT,
+        DiscoverCategory.PRODUCTIVITY,
+      ),
+    )
+    assertEquals(
+      listOf(
+        DiscoverCategory.DESIGN,
+        DiscoverCategory.AI_TOOLS,
+        DiscoverCategory.LIFESTYLE,
+        DiscoverCategory.FUN,
+      ),
+      store.settings.first().homeChannels,
+    )
+    assertTrue(store.settings.first().selectedInterests.isEmpty())
+
+    // 显式保存空数组 = 主页只保留“推荐”，不能回退成默认频道。
+    store.setHomeChannels(emptyList())
+    assertTrue(store.settings.first().homeChannels.isEmpty())
+
+    val oldScope = scopes.last()
+    oldScope.cancel()
+    oldScope.coroutineContext[Job]!!.join()
+    val scope = CoroutineScope(Dispatchers.IO + SupervisorJob()).also { scopes.add(it) }
+    val reopened =
+      DataStoreSettingsStore(
+        PreferenceDataStoreFactory.create(scope = scope, produceFile = { file }),
+      )
+    assertTrue(reopened.settings.first().homeChannels.isEmpty())
+
+    // 再保存一个顺序，确认重启后顺序保持不变；喜好仍然没有被频道写入影响。
+    reopened.setHomeChannels(listOf(DiscoverCategory.PRODUCTIVITY, DiscoverCategory.DESIGN))
+    assertEquals(
+      listOf(DiscoverCategory.PRODUCTIVITY, DiscoverCategory.DESIGN),
+      reopened.settings.first().homeChannels,
+    )
+    assertTrue(reopened.settings.first().selectedInterests.isEmpty())
+
+    reopened.clearAll()
+    assertEquals(FeedQueries.DEFAULT_HOME_CHANNELS, reopened.settings.first().homeChannels)
   }
 
   @Test

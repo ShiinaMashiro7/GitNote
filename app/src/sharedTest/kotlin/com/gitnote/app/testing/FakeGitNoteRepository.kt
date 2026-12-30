@@ -80,6 +80,12 @@ open class FakeGitNoteRepository : GitNoteRepository {
 
   override suspend fun setHidden(repoId: Long, hidden: Boolean): AppResult<Unit> = notStubbed("setHidden")
 
+  override suspend fun dismissRecommendation(repoId: Long): AppResult<Unit> =
+    notStubbed("dismissRecommendation")
+
+  override suspend fun restoreRecommendation(repoId: Long): AppResult<Unit> =
+    notStubbed("restoreRecommendation")
+
   override suspend fun removeHistory(repoId: Long) = notStubbedUnit("removeHistory")
 
   override suspend fun clearHistory(): AppResult<Unit> = notStubbed("clearHistory")

@@ -38,6 +38,10 @@ fun DiscoverRoute(
     onAuthorClick = onAuthorClick,
     onAiClick = onAiClick,
     onBookmarkClick = viewModel::toggleSaved,
+    onDismissRecommendation = viewModel::dismissRecommendation,
+    onUndoDismissRecommendation = viewModel::undoDismissRecommendation,
+    onRecommendationNoticeShown = viewModel::consumeRecommendationNotice,
+    onSaveHomeChannels = viewModel::setHomeChannels,
     onNoticeShown = viewModel::consumeNotice,
     modifier = modifier,
   )

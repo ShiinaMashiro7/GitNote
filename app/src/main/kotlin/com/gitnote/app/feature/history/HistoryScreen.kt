@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +45,7 @@ import com.gitnote.app.core.designsystem.components.CoverArt
 import com.gitnote.app.core.designsystem.components.EmptyState
 import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
+import com.gitnote.app.core.designsystem.components.GitNoteSnackbarHost
 import com.gitnote.app.core.designsystem.components.LoadingState
 import com.gitnote.app.core.designsystem.components.ScreenTopBar
 import com.gitnote.app.core.designsystem.icons.GitNoteIcons
@@ -184,7 +184,7 @@ fun HistoryScreen(
           }
         }
       }
-      SnackbarHost(
+      GitNoteSnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier.align(Alignment.BottomCenter),
       )

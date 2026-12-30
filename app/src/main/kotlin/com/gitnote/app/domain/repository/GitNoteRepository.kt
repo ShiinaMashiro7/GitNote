@@ -1,6 +1,8 @@
 package com.gitnote.app.domain.repository
 
 import com.gitnote.app.core.common.AppResult
+import com.gitnote.app.core.common.DiscoverCategory
+import com.gitnote.app.core.common.FeedQueries
 import com.gitnote.app.core.common.HotPeriod
 import com.gitnote.app.core.model.Account
 import com.gitnote.app.core.model.AiResult
@@ -23,6 +25,7 @@ import com.gitnote.app.core.model.SummaryFreshness
 import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.core.model.TranslationReadiness
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * GitNote 的唯一数据入口。所有界面通过 ViewModel/UseCase 调用这里；Room 是读取源，
@@ -96,6 +99,30 @@ interface GitNoteRepository {
   suspend fun setSaved(repoId: Long, saved: Boolean): AppResult<Unit>
 
   suspend fun setHidden(repoId: Long, hidden: Boolean): AppResult<Unit>
+
+  /**
+   * 推荐里的“不感兴趣”：只记录推荐负反馈，不改变 Library 的隐藏列表。
+   * 该仓库本身以后不再进入推荐，其主题/语言/type 作为轻微负向画像信号参与下一次推荐会话。
+   */
+  suspend fun dismissRecommendation(repoId: Long): AppResult<Unit>
+
+  /** 撤销“不感兴趣”：恢复该仓库作为候选的资格，并移除对应的负向画像信号。 */
+  suspend fun restoreRecommendation(repoId: Long): AppResult<Unit>
+
+  /** 观察设置里“喜好设置”的有序类型数组；空数组表示自动推断。 */
+  fun observeSelectedInterests(): Flow<List<DiscoverCategory>> = flowOf(emptyList())
+
+  /**
+   * 保存“喜好设置”的有序选择并丢弃当前推荐会话，使下一次“推荐”立即按新范围取候选。
+   * 空数组表示恢复自动推断；最多 4 个类型；不影响主页频道数组与直接点分类 tab 的范围。
+   */
+  suspend fun setSelectedInterests(categories: List<DiscoverCategory>): AppResult<Unit> = AppResult.Success(Unit)
+
+  /** 观察主页顶部频道数组（有序、不含“推荐”）；只影响主页 tab，不影响推荐算法。 */
+  fun observeHomeChannels(): Flow<List<DiscoverCategory>> = flowOf(FeedQueries.DEFAULT_HOME_CHANNELS)
+
+  /** 保存主页频道数组（有序、最多 4 个、不含“推荐”）；不改写“喜好”配置。 */
+  suspend fun setHomeChannels(channels: List<DiscoverCategory>): AppResult<Unit> = AppResult.Success(Unit)
 
   suspend fun removeHistory(repoId: Long)
 

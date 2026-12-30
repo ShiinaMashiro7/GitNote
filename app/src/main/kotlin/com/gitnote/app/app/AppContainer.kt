@@ -20,7 +20,6 @@ import com.gitnote.app.preferences.DataStoreSettingsStore
 import com.gitnote.app.preferences.SettingsStore
 import com.gitnote.app.security.AndroidKeystoreSecretStore
 import com.gitnote.app.security.SecretStore
-import java.net.ProxySelector
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,13 +43,8 @@ class AppContainer(application: Application) {
   /** 共用 OkHttp：GitHub、AI 与图片加载各走自己的调用链，但共享连接池/超时配置。 */
   val okHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
-      // App 内代理：启用时走配置的 HTTP 代理；关闭时回退系统 ProxySelector（保持原行为）。
-      .proxySelector(
-        DynamicProxySelector(
-          configProvider = { networkProxyConfig },
-          fallback = ProxySelector.getDefault(),
-        ),
-      )
+      // App 内代理：启用时走配置的 HTTP 代理；关闭时回退系统默认 ProxySelector（每次选路时获取）。
+      .proxySelector(DynamicProxySelector(configProvider = { networkProxyConfig }))
       .connectTimeout(15, TimeUnit.SECONDS)
       .readTimeout(30, TimeUnit.SECONDS)
       .writeTimeout(30, TimeUnit.SECONDS)

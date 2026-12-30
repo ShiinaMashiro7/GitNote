@@ -212,6 +212,7 @@ class AuthorViewModelTest {
     val failedMore = viewModel.uiState.value
     assertEquals(2, failedMore.repos.size)
     assertTrue(failedMore.loadMoreFailed)
+    assertEquals(AppError.Timeout, failedMore.loadMoreError)
     assertFalse(failedMore.loadingMore)
     assertTrue(failedMore.hasMore)
     assertEquals(2, fake.refreshCalls.size)
@@ -223,6 +224,7 @@ class AuthorViewModelTest {
     viewModel.retryLoadMore()
     val recovered = viewModel.uiState.value
     assertFalse(recovered.loadMoreFailed)
+    assertNull(recovered.loadMoreError)
     assertEquals(3, recovered.repos.size)
     assertFalse(recovered.hasMore)
     assertEquals(Triple(AuthorRepoSort.ALL, 2, false), fake.refreshCalls[2])

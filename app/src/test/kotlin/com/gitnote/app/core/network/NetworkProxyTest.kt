@@ -109,8 +109,57 @@ class NetworkProxyTest {
     assertTrue(selector.select(URI("https://api.github.com")).first().type() != Proxy.Type.HTTP)
   }
 
-  private class RecordingProxySelector : ProxySelector() {
-    val proxies: List<Proxy> = listOf(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("system", 1080)))
+  @Test
+  fun `dynamic selector reads the system fallback at selection time`() {
+    val first = RecordingProxySelector()
+    val second =
+      RecordingProxySelector(
+        proxies = listOf(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("second", 1080))),
+      )
+    var systemSelector: ProxySelector? = first
+    val selector =
+      DynamicProxySelector(
+        configProvider = { NetworkProxyConfig(enabled = false) },
+        fallbackProvider = { systemSelector },
+      )
+
+    assertEquals(first.proxies, selector.select(URI("https://api.github.com")))
+    systemSelector = second
+    assertTrue(selector.select(URI("https://api.github.com")).first().type() != Proxy.Type.HTTP)
+    assertEquals(second.proxies, selector.select(URI("https://api.github.com")))
+  }
+
+  @Test
+  fun `dynamic selector falls back to direct when the system selector throws`() {
+    val throwing =
+      object : ProxySelector() {
+        override fun select(uri: URI): List<Proxy> = throw IllegalStateException("broken selector")
+
+        override fun connectFailed(uri: URI, sa: SocketAddress, ioe: IOException) = Unit
+      }
+    val selector =
+      DynamicProxySelector(
+        configProvider = { NetworkProxyConfig(enabled = false) },
+        fallbackProvider = { throwing },
+      )
+    assertEquals(listOf(Proxy.NO_PROXY), selector.select(URI("https://api.github.com")))
+  }
+
+  @Test
+  fun `dynamic selector falls back to direct when the system selector returns empty`() {
+    val empty = RecordingProxySelector(proxies = emptyList())
+    val selector =
+      DynamicProxySelector(
+        configProvider = { NetworkProxyConfig(enabled = false) },
+        fallbackProvider = { empty },
+      )
+    assertEquals(listOf(Proxy.NO_PROXY), selector.select(URI("https://api.github.com")))
+  }
+
+  private class RecordingProxySelector(
+    val proxies: List<Proxy> =
+      listOf(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("system", 1080))),
+  ) : ProxySelector() {
     var selectCalls = 0
 
     override fun select(uri: URI): List<Proxy> {

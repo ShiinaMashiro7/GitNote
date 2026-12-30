@@ -72,6 +72,7 @@ import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 import com.gitnote.app.core.designsystem.theme.GitNoteTabUnselected
 import com.gitnote.app.core.model.Author
 import com.gitnote.app.core.model.RepoCard
+import com.gitnote.app.feature.feed.feedLoadMoreErrorText
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -133,10 +134,24 @@ fun AuthorScreen(
 
       if (state.repos.isNotEmpty() && state.refreshFailed) {
         item(key = "author-banner") {
+          val retry = stringResource(R.string.gn_action_retry)
           if (state.refreshError is AppError.Offline) {
-            OfflineBanner(text = stringResource(R.string.author_cached_offline))
+            OfflineBanner(
+              text = stringResource(R.string.author_cached_offline),
+              actionLabel = retry,
+              onAction = onRetry,
+            )
           } else {
-            StaleBanner(text = stringResource(R.string.author_cached_stale))
+            StaleBanner(
+              text =
+                if (state.refreshError is AppError.Timeout) {
+                  stringResource(R.string.author_cached_timeout)
+                } else {
+                  stringResource(R.string.author_cached_stale)
+                },
+              actionLabel = retry,
+              onAction = onRetry,
+            )
           }
         }
       }
@@ -210,7 +225,7 @@ fun AuthorScreen(
             AuthorListFooter(
               loadedCount = state.loadedCount,
               loadingMore = state.loadingMore,
-              loadMoreFailed = state.loadMoreFailed,
+              loadMoreError = state.loadMoreError,
               onRetryLoadMore = onRetryLoadMore,
               onLoadMore = onLoadMore,
             )
@@ -652,7 +667,7 @@ private fun AuthorRepoRow(
 private fun AuthorListFooter(
   loadedCount: Int,
   loadingMore: Boolean,
-  loadMoreFailed: Boolean,
+  loadMoreError: AppError?,
   onRetryLoadMore: () -> Unit,
   onLoadMore: () -> Unit,
 ) {
@@ -660,9 +675,9 @@ private fun AuthorListFooter(
     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
     contentAlignment = Alignment.Center,
   ) {
-    if (loadMoreFailed) {
+    if (loadMoreError != null) {
       IconTextButton(
-        text = stringResource(R.string.author_load_more_retry),
+        text = feedLoadMoreErrorText(loadMoreError),
         icon = GitNoteIcons.Refresh,
         onClick = onRetryLoadMore,
       )

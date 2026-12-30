@@ -26,13 +26,42 @@
     <string name="feed_loading">加载中…</string>
     <string name="feed_loading_more">正在加载更多…</string>
     <string name="feed_load_more_failed">加载更多失败，点击重试</string>
+    <string name="feed_load_more_timeout">加载更多超时，点击重试</string>
+    <string name="feed_load_more_offline">网络不可用，点击重试</string>
+    <string name="feed_load_more_rate_limited">请求过于频繁，点击重试</string>
+    <string name="feed_load_more_unauthorized">需要登录 GitHub，点击重试</string>
+    <string name="feed_load_more_http">加载更多失败（HTTP %1$d），点击重试</string>
     <string name="feed_no_more">已经到底了</string>
+    <string name="feed_load_more_action">加载更多</string>
     <string name="feed_rank_label">第 %1$d 名</string>
     <string name="feed_bookmark_failed">收藏操作失败，请稍后重试</string>
+    <string name="feed_refresh_success">已刷新</string>
+    <string name="feed_recommend_not_interested">不感兴趣</string>
+    <string name="feed_recommend_dismissed">已减少此类推荐</string>
+    <string name="feed_recommend_undo">撤销</string>
+    <string name="feed_recommend_action_failed">操作失败，请稍后重试</string>
+    <string name="feed_recommend_dialog_title">不再推荐这个仓库？</string>
+    <string name="feed_recommend_dialog_message">长按选择了「%1$s」。标记为不感兴趣后，它不会再进入推荐；可在提示中撤销。</string>
+    <string name="feed_recommend_reason_topic">%1$s</string>
+    <string name="feed_recommend_reason_language">%1$s</string>
+    <string name="feed_recommend_reason_explore">探索发现</string>
+    <string name="feed_interest_entry">兴趣</string>
+    <string name="feed_interest_selected_count">兴趣 %1$d</string>
+    <string name="feed_interest_title">调整兴趣</string>
+    <string name="feed_interest_description">选择想看的类型，只影响“推荐”。不选任何类型时，会根据本机的收藏、Star 与浏览记录自动判断。</string>
+    <string name="feed_interest_summary_auto">当前：自动推断</string>
+    <string name="feed_interest_summary_selected">已选 %1$d 个类型</string>
+    <string name="feed_interest_reset">恢复自动</string>
+    <string name="feed_interest_save">保存</string>
+    <string name="feed_interest_cancel">取消</string>
 
     <!-- 离线与过期提示 -->
     <string name="feed_banner_offline">当前离线，显示已缓存内容</string>
-    <string name="feed_banner_stale">内容可能不是最新，可下拉刷新</string>
+    <string name="feed_banner_refresh_timeout">刷新超时，显示已缓存内容</string>
+    <string name="feed_banner_refresh_rate_limited">请求过于频繁，显示已缓存内容</string>
+    <string name="feed_banner_refresh_unauthorized">需要登录 GitHub，显示已缓存内容</string>
+    <string name="feed_banner_refresh_http">刷新失败（HTTP %1$d），显示已缓存内容</string>
+    <string name="feed_banner_refresh_failed">刷新失败，显示已缓存内容</string>
 
     <!-- 错误文案 -->
     <string name="feed_error_offline">网络不可用，请检查网络后重试</string>

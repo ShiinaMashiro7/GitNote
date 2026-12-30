@@ -1,5 +1,4 @@
 # Android build environment for GitNote. Project sources are mounted at runtime.
-FROM eclipse-temurin:17-jdk-jammy AS jdk17
 FROM eclipse-temurin:21-jdk-jammy
 
 ARG ANDROID_CMD_TOOLS_VERSION=24.0
@@ -21,15 +20,12 @@ ENV ANDROID_HOME=/opt/android-sdk \
     ANDROID_SDK_ROOT=/opt/android-sdk \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
-    GRADLE_OPTS="-Dorg.gradle.java.installations.auto-download=false -Dorg.gradle.java.installations.paths=/opt/java/17"
+    GRADLE_OPTS="-Dorg.gradle.java.installations.auto-download=false"
 
 # Stable system packages: layer cache is reused while this RUN is unchanged.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl unzip git \
  && rm -rf /var/lib/apt/lists/*
-
-# Keep the Gradle runtime on JDK 21 and provide JDK 17 for the project toolchain.
-COPY --from=jdk17 /opt/java/openjdk /opt/java/17
 
 # Split the SDK download from package installation so changing SDK packages
 # does not re-download cmdline-tools.

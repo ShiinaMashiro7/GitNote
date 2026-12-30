@@ -122,9 +122,11 @@ class HotViewModel(
         refreshInFlight = false,
         stale = false,
         offline = false,
+        refreshError = null,
         error = null,
         loadMoreError = null,
         bookmarkFailed = false,
+        refreshSucceeded = false,
       )
     }
     feedKey.value =
@@ -132,9 +134,9 @@ class HotViewModel(
     refresh(force = false)
   }
 
-  /** 下拉刷新：保留当前榜单的时间窗口，强制请求第 1 页。 */
+  /** 下拉刷新：保留当前榜单的时间窗口，强制请求第 1 页；成功后给出一次性提示。 */
   fun onPullRefresh() {
-    refresh(force = true)
+    refresh(force = true, notifySuccess = true)
   }
 
   fun retry() {
@@ -201,11 +203,12 @@ class HotViewModel(
     }
   }
 
+  /** UI 展示完书签失败 / 刷新成功提示后调用。 */
   fun consumeNotice() {
-    _state.update { it.copy(bookmarkFailed = false) }
+    _state.update { it.copy(bookmarkFailed = false, refreshSucceeded = false) }
   }
 
-  private fun refresh(force: Boolean) {
+  private fun refresh(force: Boolean, notifySuccess: Boolean = false) {
     val key = feedKey.value
     refreshJob?.cancel()
     loadMoreJob?.cancel()
@@ -220,8 +223,10 @@ class HotViewModel(
           refreshInFlight = false,
           stale = false,
           offline = false,
+          refreshError = null,
           error = null,
           loadMoreError = null,
+          refreshSucceeded = false,
           hasMore = false,
         )
       }
@@ -236,6 +241,8 @@ class HotViewModel(
         refreshInFlight = true,
         error = null,
         loadMoreError = null,
+        refreshError = null,
+        refreshSucceeded = false,
       )
     }
     refreshJob = viewModelScope.launch {
@@ -268,6 +275,7 @@ class HotViewModel(
               refreshInFlight = false,
               stale = false,
               offline = false,
+              refreshError = null,
               error = null,
               hasMore =
                 if (key.source == HotSource.TRENDING) {
@@ -275,6 +283,8 @@ class HotViewModel(
                 } else {
                   result.value.hasMore && FeedQueries.maxPages() > 1
                 },
+              // 仅用户主动下拉刷新才提示；自动刷新与错误态重试不打扰用户。
+              refreshSucceeded = notifySuccess,
             )
           }
         }
@@ -287,8 +297,10 @@ class HotViewModel(
               refreshInFlight = false,
               stale = hasCache,
               offline = hasCache && result.error is AppError.Offline,
+              refreshError = if (hasCache) result.error else null,
               error = if (hasCache) null else result.error,
               hasMore = if (hasCache) current.hasMore else false,
+              refreshSucceeded = false,
             )
           }
         }

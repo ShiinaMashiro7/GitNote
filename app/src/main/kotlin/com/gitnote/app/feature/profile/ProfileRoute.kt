@@ -30,6 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -52,11 +55,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gitnote.app.BuildConfig
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
+import com.gitnote.app.core.common.FeedQueries
 import com.gitnote.app.core.common.formatTokenCount
 import com.gitnote.app.core.common.formatUsdFromMicros
+import com.gitnote.app.core.designsystem.components.CategoryPickerDialog
 import com.gitnote.app.core.designsystem.components.CoverArt
 import com.gitnote.app.core.designsystem.components.DividerLine
 import com.gitnote.app.core.designsystem.components.IconTextButton
+import com.gitnote.app.core.designsystem.components.discoverCategoryLabel
 import com.gitnote.app.core.designsystem.components.PrimaryButton
 import com.gitnote.app.core.designsystem.components.SecondaryButton
 import com.gitnote.app.core.designsystem.icons.GitNoteIcons
@@ -101,6 +107,7 @@ fun ProfileRoute(
   val viewModel: ProfileViewModel =
     viewModel(factory = ProfileViewModel.factory(repository, demoData))
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  var showPreferencesDialog by remember { mutableStateOf(false) }
   ProfileScreen(
     state = state,
     onConnectGitHub = onOpenGitHubAuth,
@@ -112,6 +119,7 @@ fun ProfileRoute(
     onOpenAiSettings = onOpenAiSettings,
     onOpenNetworkSettings = onOpenNetworkSettings,
     onOpenTranslationSettings = onOpenTranslationSettings,
+    onOpenPreferences = { showPreferencesDialog = true },
     onRecordHistoryChange = viewModel::setRecordHistory,
     onDebugLoggingChange = viewModel::setDebugLoggingEnabled,
     debugLogAvailable = BuildConfig.DEBUG,
@@ -125,6 +133,27 @@ fun ProfileRoute(
     onDismissNotice = viewModel::dismissNotice,
     modifier = modifier,
   )
+  if (showPreferencesDialog) {
+    // 和主页“编辑频道”共用同一个分类选择对话框；这里维护的是设置里的喜好数组，不是频道数组。
+    CategoryPickerDialog(
+      title = stringResource(R.string.profile_preferences_dialog_title),
+      description =
+        stringResource(
+          R.string.profile_preferences_dialog_description,
+          FeedQueries.MAX_PREFERRED_INTERESTS,
+        ),
+      selected = state.settings.selectedInterests,
+      maxSelections = FeedQueries.MAX_PREFERRED_INTERESTS,
+      resetLabel = stringResource(R.string.profile_preferences_reset),
+      resetSelection = emptyList(),
+      emptySelectionLabel = stringResource(R.string.profile_preferences_empty),
+      onDismiss = { showPreferencesDialog = false },
+      onSave = { categories ->
+        showPreferencesDialog = false
+        viewModel.setPreferredInterests(categories)
+      },
+    )
+  }
 }
 
 /** 无状态页面，便于 Compose 测试直接注入 [ProfileUiState]。 */
@@ -140,6 +169,7 @@ internal fun ProfileScreen(
   onOpenAiSettings: () -> Unit,
   onOpenNetworkSettings: () -> Unit,
   onOpenTranslationSettings: () -> Unit,
+  onOpenPreferences: () -> Unit,
   onRecordHistoryChange: (Boolean) -> Unit,
   onDebugLoggingChange: (Boolean) -> Unit,
   debugLogAvailable: Boolean,
@@ -241,6 +271,20 @@ internal fun ProfileScreen(
           } else {
             stringResource(R.string.profile_hint_ai_not_configured)
           }
+        val preferenceLabels = state.settings.selectedInterests.map { discoverCategoryLabel(it) }
+        val preferenceHint =
+          if (preferenceLabels.isEmpty()) {
+            stringResource(R.string.profile_hint_preferences_auto)
+          } else {
+            preferenceLabels.joinToString("、")
+          }
+        ProfileRow(
+          icon = GitNoteIcons.Filter,
+          title = stringResource(R.string.profile_row_preferences),
+          hint = preferenceHint,
+          onClick = onOpenPreferences,
+          showDivider = true,
+        )
         ProfileRow(
           icon = GitNoteIcons.Ai,
           title = stringResource(R.string.profile_row_ai),

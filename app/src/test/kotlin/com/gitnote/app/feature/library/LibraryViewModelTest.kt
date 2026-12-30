@@ -393,6 +393,26 @@ class LibraryViewModelTest {
     }
 
   @Test
+  fun `manual refresh without updates shows Refreshed notice and consumes it`() = runTest(dispatcher) {
+    val repository =
+      FakeLibraryRepository().apply {
+        saved.value = listOf(card(1, "Alpha"), card(2, "Beta"))
+        updatesResult = AppResult.Success(0)
+      }
+    val viewModel = LibraryViewModel(repository)
+    advanceUntilIdle()
+    // 进入页面的自动检查不弹顶部提示。
+    assertNull(viewModel.uiState.value.notice)
+
+    viewModel.onRefresh()
+    advanceUntilIdle()
+
+    assertEquals(LibraryNotice.Refreshed, viewModel.uiState.value.notice)
+    viewModel.onNoticeShown()
+    assertNull(viewModel.uiState.value.notice)
+  }
+
+  @Test
   fun `auto update check with existing updates does not show top notice`() = runTest(dispatcher) {
     val repository =
       FakeLibraryRepository().apply {

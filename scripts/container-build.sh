@@ -263,7 +263,7 @@ fi
 
 if ((${#gradle_proxy_opts[@]} > 0)); then
   # Keep the Gradle runtime toolchain options in sync with docker/Dockerfile.
-  export GRADLE_OPTS="-Dorg.gradle.java.installations.auto-download=false -Dorg.gradle.java.installations.paths=/opt/java/17 ${gradle_proxy_opts[*]}"
+  export GRADLE_OPTS="-Dorg.gradle.java.installations.auto-download=false ${gradle_proxy_opts[*]}"
   run_args+=(-e GRADLE_OPTS)
 fi
 if [[ -n "$HTTP_PROXY_VALUE" ]]; then

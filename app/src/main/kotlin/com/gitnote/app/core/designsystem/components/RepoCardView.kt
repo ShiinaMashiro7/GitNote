@@ -2,7 +2,10 @@ package com.gitnote.app.core.designsystem.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,10 +65,14 @@ private val CardMetaStyle =
  * 3. 底行：可点击 `@ownerLogin`、Star 同步/失败小指示、书签按钮（已收藏为珊瑚填充）。
  *
  * 点击区域彼此独立：封面、标题/描述、AI 入口、作者、书签分别消费点击，互不触发。
- * 卡片本身不包含收藏/导航逻辑，全部由回调驱动。
+ * 卡片本身不包含收藏/导航逻辑，全部由回调驱动。封面和标题/描述区域支持长按回调；
+ * 不再渲染任何常驻“更多（三点）”入口。
  *
  * @param subtitle 上游可传入中文用途/摘要，优先于 `repo.description` 展示。
+ * @param onLongClick 长按封面或标题/描述时触发；发现页用它弹出“不感兴趣”操作框。
+ *   作者、书签、AI 速览按钮仍保持各自点击行为，不触发长按回调。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RepoCardView(
   card: RepoCard,
@@ -75,6 +82,7 @@ fun RepoCardView(
   onAiClick: () -> Unit,
   modifier: Modifier = Modifier,
   subtitle: String? = null,
+  onLongClick: (() -> Unit)? = null,
 ) {
   val repo = card.repo
   val displayName = repo.name.ifBlank { repo.fullName }
@@ -125,31 +133,41 @@ fun RepoCardView(
           modifier =
             Modifier
               .matchParentSize()
-              .clickable(role = Role.Button, onClick = onClick)
+              .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+              )
               .semantics { contentDescription = coverDescription },
         )
-        if (card.hasUpdate) {
-          Row(
-            modifier =
-              Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(GitNoteSurface.copy(alpha = 0.94f))
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-                .clearAndSetSemantics {},
-            verticalAlignment = Alignment.CenterVertically,
+        if (card.hasUpdate || card.recommendationReason != null) {
+          Column(
+            modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(GitNoteRed))
-            Spacer(Modifier.width(4.dp))
-            Text(
-              text = hasUpdateLabel,
-              color = GitNoteRed,
-              fontSize = 10.5.sp,
-              lineHeight = 14.sp,
-              fontWeight = FontWeight.SemiBold,
-              maxLines = 1,
-            )
+            if (card.hasUpdate) {
+              Row(
+                modifier =
+                  Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(GitNoteSurface.copy(alpha = 0.94f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .clearAndSetSemantics {},
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(GitNoteRed))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                  text = hasUpdateLabel,
+                  color = GitNoteRed,
+                  fontSize = 10.5.sp,
+                  lineHeight = 14.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1,
+                )
+              }
+            }
+            card.recommendationReason?.let { reason -> RecommendationReasonBadge(reason) }
           }
         }
         // AI 速览小入口：封面左下角，半透明深色胶囊。
@@ -189,7 +207,11 @@ fun RepoCardView(
         modifier =
           Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(
+              role = Role.Button,
+              onClick = onClick,
+              onLongClick = onLongClick,
+            )
             .padding(start = 10.dp, end = 10.dp, top = 9.dp, bottom = 2.dp),
       ) {
         Text(

@@ -61,13 +61,38 @@ private class TestRepository : FakeGitNoteRepository() {
   var refreshHandler: suspend (String, SearchSort, Int, Boolean) -> AppResult<PageResult> =
     { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = false)) }
   var setSavedHandler: suspend (Long, Boolean) -> AppResult<Unit> = { _, _ -> AppResult.Success(Unit) }
+  val dismissCalls = mutableListOf<Long>()
+  val restoreCalls = mutableListOf<Long>()
+  var dismissHandler: suspend (Long) -> AppResult<Unit> = { AppResult.Success(Unit) }
+  var restoreHandler: suspend (Long) -> AppResult<Unit> = { AppResult.Success(Unit) }
   var activeRefreshes: Int = 0
     private set
   var maxConcurrentRefreshes: Int = 0
     private set
 
-  override fun observeFeed(query: String, sort: SearchSort, page: Int): Flow<List<RepoCard>> =
-    pageFlow(query, page)
+  val homeChannelsFlow = MutableStateFlow(FeedQueries.DEFAULT_HOME_CHANNELS)
+  val preferencesFlow = MutableStateFlow<List<DiscoverCategory>>(emptyList())
+  /** 每次订阅页面流都记录；用于确认加载更多只订阅新页，而不是重新订阅 1..N 页。 */
+  val observeCalls = mutableListOf<Pair<String, Int>>()
+
+  override fun observeFeed(query: String, sort: SearchSort, page: Int): Flow<List<RepoCard>> {
+    observeCalls += query to page
+    return pageFlow(query, page)
+  }
+
+  override fun observeHomeChannels(): Flow<List<DiscoverCategory>> = homeChannelsFlow
+
+  override suspend fun setHomeChannels(channels: List<DiscoverCategory>): AppResult<Unit> {
+    homeChannelsFlow.value = channels
+    return AppResult.Success(Unit)
+  }
+
+  override fun observeSelectedInterests(): Flow<List<DiscoverCategory>> = preferencesFlow
+
+  override suspend fun setSelectedInterests(categories: List<DiscoverCategory>): AppResult<Unit> {
+    preferencesFlow.value = categories
+    return AppResult.Success(Unit)
+  }
 
   fun pageFlow(query: String, page: Int): MutableStateFlow<List<RepoCard>> =
     pages.getOrPut(query to page) { MutableStateFlow(emptyList()) }
@@ -91,6 +116,16 @@ private class TestRepository : FakeGitNoteRepository() {
   override suspend fun setSaved(repoId: Long, saved: Boolean): AppResult<Unit> {
     savedCalls += repoId to saved
     return setSavedHandler(repoId, saved)
+  }
+
+  override suspend fun dismissRecommendation(repoId: Long): AppResult<Unit> {
+    dismissCalls += repoId
+    return dismissHandler(repoId)
+  }
+
+  override suspend fun restoreRecommendation(repoId: Long): AppResult<Unit> {
+    restoreCalls += repoId
+    return restoreHandler(repoId)
   }
 }
 
@@ -284,6 +319,35 @@ class DiscoverViewModelTest {
   }
 
   @Test
+  fun loadMore_onlySubscribesNewPage_andKeepsEarlierPageSubscriptionLive() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = true)) }
+    val firstPage = repo.pageFlow(FOR_YOU_QUERY, 1)
+    val secondPage = repo.pageFlow(FOR_YOU_QUERY, 2)
+    val viewModel = DiscoverViewModel(repo)
+    firstPage.value = (1L..24L).map { repoCard(it) }
+    runCurrent()
+    repo.observeCalls.clear()
+
+    viewModel.loadMore()
+    runCurrent()
+    secondPage.value = (25L..48L).map { repoCard(it) }
+    runCurrent()
+
+    assertEquals(48, viewModel.state.value.cards.size)
+    // 追加第 2 页只新增第 2 页订阅；第 1 页不重新订阅、不会整体替换列表。
+    assertEquals(listOf(FOR_YOU_QUERY to 2), repo.observeCalls)
+    assertTrue(repo.observeCalls.none { it.second == 1 })
+
+    // 第 1 页的旧订阅仍然存活：书签/翻译等变化仍能更新前缀，同时保留已追加的第 2 页。
+    firstPage.value = (1L..24L).map { repoCard(it, saved = it == 1L) }
+    runCurrent()
+    assertEquals(48, viewModel.state.value.cards.size)
+    assertTrue(viewModel.state.value.cards.first { it.repo.id == 1L }.saved)
+    assertTrue(viewModel.state.value.cards.any { it.repo.id == 48L })
+  }
+
+  @Test
   fun loadMore_whenHasMoreFalse_doesNotRequestAnotherPage() = runTest {
     val repo = TestRepository()
     repo.refreshHandler = { _, _, page, _ ->
@@ -305,19 +369,23 @@ class DiscoverViewModelTest {
   }
 
   @Test
-  fun loadMore_stopsAtMaxPages42() = runTest {
+  fun loadMore_keepsAppendingPast16Pages_untilRepositorySaysNoMore() = runTest {
     val repo = TestRepository()
-    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = true)) }
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = page < 30)) }
     val viewModel = DiscoverViewModel(repo)
-    // 初始加载第 1 页后再加载 41 页，正好到 42 页上限。
-    repeat(41) { viewModel.loadMore() }
+    // 旧版的 384 条（16 页）上限已取消：持续加载到接口返回 hasMore=false 才停止。
+    repeat(29) { viewModel.loadMore() }
 
-    assertEquals(42, repo.refreshCalls.size)
-    assertEquals((1..42).toList(), repo.refreshCalls.map { it.page })
+    assertEquals(30, repo.refreshCalls.size)
+    assertEquals((1..30).toList(), repo.refreshCalls.map { it.page })
     assertFalse(viewModel.state.value.hasMore)
 
     repeat(3) { viewModel.loadMore() }
-    assertEquals(42, repo.refreshCalls.size)
+    assertEquals(30, repo.refreshCalls.size)
+
+    // 下拉刷新重新开始累计，再次允许继续加载。
+    viewModel.onPullRefresh()
+    assertTrue(viewModel.state.value.hasMore)
   }
 
   @Test
@@ -385,6 +453,122 @@ class DiscoverViewModelTest {
     assertFalse(viewModel.state.value.stale)
     assertFalse(viewModel.state.value.offline)
     assertFalse(viewModel.state.value.hasMore)
+  }
+
+  @Test
+  fun pullRefreshTimeout_withCache_keepsErrorTypeForBanner() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, force ->
+      if (force) {
+        AppResult.Failure(AppError.Timeout)
+      } else {
+        AppResult.Success(PageResult(page = page, hasMore = true))
+      }
+    }
+    val pageOne = repo.pageFlow(FOR_YOU_QUERY, 1)
+    val viewModel = DiscoverViewModel(repo)
+    pageOne.value = listOf(repoCard(1), repoCard(2))
+
+    viewModel.onPullRefresh()
+
+    val state = viewModel.state.value
+    assertEquals(AppError.Timeout, state.refreshError)
+    assertTrue(state.stale)
+    assertFalse(state.offline)
+    assertFalse(state.refreshSucceeded)
+    assertNull(state.error)
+    assertEquals(listOf(1L, 2L), state.cards.map { it.repo.id })
+  }
+
+  @Test
+  fun pullRefreshSuccess_setsConsumableNotice_andAutoRefreshStaysQuiet() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = false)) }
+    val pageOne = repo.pageFlow(FOR_YOU_QUERY, 1)
+    val viewModel = DiscoverViewModel(repo)
+    pageOne.value = listOf(repoCard(1))
+
+    // 初始化/自动刷新成功不弹提示。
+    assertFalse(viewModel.state.value.refreshSucceeded)
+
+    viewModel.onPullRefresh()
+    assertTrue(viewModel.state.value.refreshSucceeded)
+    assertNull(viewModel.state.value.refreshError)
+
+    viewModel.consumeNotice()
+    assertFalse(viewModel.state.value.refreshSucceeded)
+
+    // 错误态重试成功不额外弹提示：内容恢复本身已是反馈。
+    viewModel.retry()
+    assertFalse(viewModel.state.value.refreshSucceeded)
+  }
+
+  @Test
+  fun pullRefresh_requestsNextBatchScopeFirstPage_andNotifiesOnSuccess() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = true)) }
+    val pageOne = repo.pageFlow(FOR_YOU_QUERY, 1)
+    val viewModel = DiscoverViewModel(repo)
+    pageOne.value = listOf(repoCard(1), repoCard(2))
+    val before = repo.refreshCalls.size
+
+    viewModel.onPullRefresh()
+
+    val call = repo.refreshCalls.last()
+    assertEquals(FeedQueries.discoverNextBatchQuery(DiscoverCategory.FOR_YOU), call.query)
+    assertEquals(SearchSort.BEST_MATCH, call.sort)
+    assertEquals(1, call.page)
+    assertTrue(call.force)
+    assertEquals(before + 1, repo.refreshCalls.size)
+    assertTrue(viewModel.state.value.refreshSucceeded)
+    assertNull(viewModel.state.value.refreshError)
+
+    pageOne.value = listOf(repoCard(3), repoCard(4))
+    assertEquals(listOf(3L, 4L), viewModel.state.value.cards.map { it.repo.id })
+  }
+
+  @Test
+  fun dismissRecommendation_filtersCard_keepsFlowFiltered_andUndoRestoresPosition() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = true)) }
+    val pageOne = repo.pageFlow(FOR_YOU_QUERY, 1)
+    val viewModel = DiscoverViewModel(repo)
+    pageOne.value = listOf(repoCard(1), repoCard(2), repoCard(3))
+
+    viewModel.dismissRecommendation(2L)
+
+    assertEquals(listOf(2L), repo.dismissCalls)
+    assertEquals(listOf(1L, 3L), viewModel.state.value.cards.map { it.repo.id })
+    val notice = viewModel.state.value.recommendationNotice
+    assertTrue(notice is RecommendationNotice.Dismissed)
+    assertEquals(2L, (notice as RecommendationNotice.Dismissed).repoId)
+
+    // 底层 Flow 再次发射时，仍不能把刚拒绝的卡片带回当前页。
+    pageOne.value = listOf(repoCard(1), repoCard(2), repoCard(3))
+    assertEquals(listOf(1L, 3L), viewModel.state.value.cards.map { it.repo.id })
+
+    viewModel.undoDismissRecommendation(2L)
+
+    assertEquals(listOf(2L), repo.restoreCalls)
+    assertEquals(listOf(1L, 2L, 3L), viewModel.state.value.cards.map { it.repo.id })
+    assertNull(viewModel.state.value.recommendationNotice)
+  }
+
+  @Test
+  fun dismissRecommendation_failure_keepsCards_andExposesFailureNotice() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = true)) }
+    repo.dismissHandler = { AppResult.Failure(AppError.Validation("写入失败")) }
+    val pageOne = repo.pageFlow(FOR_YOU_QUERY, 1)
+    val viewModel = DiscoverViewModel(repo)
+    pageOne.value = listOf(repoCard(1), repoCard(2))
+
+    viewModel.dismissRecommendation(1L)
+
+    assertEquals(listOf(1L, 2L), viewModel.state.value.cards.map { it.repo.id })
+    assertEquals(RecommendationNotice.ActionFailed, viewModel.state.value.recommendationNotice)
+    viewModel.consumeRecommendationNotice()
+    assertNull(viewModel.state.value.recommendationNotice)
   }
 
   @Test
@@ -474,5 +658,170 @@ class DiscoverViewModelTest {
     val callsBefore = repo.savedCalls.size
     viewModel.toggleSaved(999L)
     assertEquals(callsBefore, repo.savedCalls.size)
+  }
+
+
+  @Test
+  fun setInterests_updatesSelectionAndRebuildsForYouImmediately() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = true)) }
+    val viewModel = DiscoverViewModel(repo)
+    assertEquals(emptyList<DiscoverCategory>(), viewModel.state.value.selectedInterests)
+    val callsBefore = repo.refreshCalls.size
+
+    viewModel.setInterests(listOf(DiscoverCategory.FOR_YOU, DiscoverCategory.AI_TOOLS, DiscoverCategory.DESIGN))
+
+    // 喜好是有序数组：输入顺序保留，只过滤“推荐”并限制数量。
+    assertEquals(
+      listOf(DiscoverCategory.AI_TOOLS, DiscoverCategory.DESIGN),
+      viewModel.state.value.selectedInterests,
+    )
+    assertEquals(callsBefore + 1, repo.refreshCalls.size)
+    val call = repo.refreshCalls.last()
+    assertEquals(FeedQueries.discoverQuery(DiscoverCategory.FOR_YOU), call.query)
+    assertEquals(1, call.page)
+    assertTrue(call.force)
+  }
+
+  @Test
+  fun setInterests_onCategoryTab_rebuildsForYouWhenReturning() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = true)) }
+    val viewModel = DiscoverViewModel(repo)
+    viewModel.selectCategory(DiscoverCategory.AI_TOOLS)
+    val callsBefore = repo.refreshCalls.size
+
+    viewModel.setInterests(listOf(DiscoverCategory.DESIGN))
+
+    // 正在浏览分类 tab：不打断当前页面，也不为“推荐”发请求。
+    assertEquals(callsBefore, repo.refreshCalls.size)
+    assertEquals(listOf(DiscoverCategory.DESIGN), viewModel.state.value.selectedInterests)
+
+    viewModel.selectCategory(DiscoverCategory.FOR_YOU)
+
+    val call = repo.refreshCalls.last()
+    assertEquals(FeedQueries.discoverQuery(DiscoverCategory.FOR_YOU), call.query)
+    assertTrue("兴趣范围已变化，回到推荐必须强制重建而不是复用旧缓存页", call.force)
+  }
+
+
+  @Test
+  fun homeChannels_editOnlyChangesTabs_andSwitchesToForYouWhenCurrentChannelRemoved() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = true)) }
+    val viewModel = DiscoverViewModel(repo)
+    // “推荐”需要有已展示内容才构成可恢复的内存快照；空列表的 tab 回来时会重新加载。
+    repo.pageFlow(FOR_YOU_QUERY, 1).value = (1L..24L).map { repoCard(it) }
+    runCurrent()
+    assertEquals(FeedQueries.DEFAULT_HOME_CHANNELS, viewModel.state.value.homeChannels)
+
+    val callsBeforeEdit = repo.refreshCalls.size
+    viewModel.setHomeChannels(listOf(DiscoverCategory.DESIGN, DiscoverCategory.AI_TOOLS))
+
+    assertEquals(
+      listOf(DiscoverCategory.DESIGN, DiscoverCategory.AI_TOOLS),
+      viewModel.state.value.homeChannels,
+    )
+    // 频道数组和喜好数组互不影响；在“推荐”页编辑频道也不会触发推荐重新取数。
+    assertEquals(emptyList<DiscoverCategory>(), viewModel.state.value.selectedInterests)
+    assertEquals(callsBeforeEdit, repo.refreshCalls.size)
+
+    viewModel.selectCategory(DiscoverCategory.DESIGN)
+    val callsAfterSelect = repo.refreshCalls.size
+    viewModel.setHomeChannels(listOf(DiscoverCategory.AI_TOOLS))
+
+    // 当前正在看的频道被移除 → 回到“推荐”。“推荐”已有内存快照，直接恢复，
+    // 不会重新取数（队列和已展示内容保留）。
+    assertEquals(DiscoverCategory.FOR_YOU, viewModel.state.value.category)
+    assertEquals(listOf(DiscoverCategory.AI_TOOLS), viewModel.state.value.homeChannels)
+    assertEquals(callsAfterSelect, repo.refreshCalls.size)
+    assertEquals(FeedQueries.discoverQuery(DiscoverCategory.FOR_YOU), repo.refreshCalls[0].query)
+  }
+
+  @Test
+  fun tabSwitch_preservesLoadedPagesAndQueue_withoutRefetching() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = true)) }
+    val viewModel = DiscoverViewModel(repo)
+    val firstPage = repo.pageFlow(FOR_YOU_QUERY, 1)
+    val secondPage = repo.pageFlow(FOR_YOU_QUERY, 2)
+    firstPage.value = (1L..24L).map { repoCard(it) }
+    runCurrent()
+
+    viewModel.loadMore()
+    secondPage.value = (25L..48L).map { repoCard(it) }
+    runCurrent()
+    assertEquals(2, repo.refreshCalls.size)
+    assertEquals(48, viewModel.state.value.cards.size)
+
+    // 切到没访问过的频道（首次需要加载），再切回推荐：恢复 2 页/48 条，不再请求。
+    viewModel.selectCategory(DiscoverCategory.AI_TOOLS)
+    val callsAfterOtherTab = repo.refreshCalls.size
+    viewModel.selectCategory(DiscoverCategory.FOR_YOU)
+    assertEquals(callsAfterOtherTab, repo.refreshCalls.size)
+    assertEquals(48, viewModel.state.value.cards.size)
+    assertTrue(viewModel.state.value.cards.any { it.repo.id == 48L })
+
+    // 回到推荐后继续加载的是第 3 页（一页一页追加），不是重新开始，也不是切换时清空队列。
+    viewModel.loadMore()
+    assertEquals(callsAfterOtherTab + 1, repo.refreshCalls.size)
+    assertEquals(3, repo.refreshCalls.last().page)
+    assertEquals(FeedQueries.discoverQuery(DiscoverCategory.FOR_YOU), repo.refreshCalls.last().query)
+  }
+
+  @Test
+  fun preferenceChangeFromSettings_rebuildsForYou_whenReturningFromCategory() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = true)) }
+    val viewModel = DiscoverViewModel(repo)
+
+    // 模拟在设置页把喜好改成“设计”：当前在“推荐”，应立即按新范围重建第 1 页。
+    repo.preferencesFlow.value = listOf(DiscoverCategory.DESIGN)
+    assertEquals(listOf(DiscoverCategory.DESIGN), viewModel.state.value.selectedInterests)
+    assertEquals(FeedQueries.discoverQuery(DiscoverCategory.FOR_YOU), repo.refreshCalls.last().query)
+    assertTrue(repo.refreshCalls.last().force)
+
+    // 在分类 tab 上修改喜好不打断当前页面；回到“推荐”时强制重建。
+    viewModel.selectCategory(DiscoverCategory.AI_TOOLS)
+    val callsBefore = repo.refreshCalls.size
+    repo.preferencesFlow.value = listOf(DiscoverCategory.AI_TOOLS, DiscoverCategory.DESIGN)
+    assertEquals(callsBefore, repo.refreshCalls.size)
+    viewModel.selectCategory(DiscoverCategory.FOR_YOU)
+    assertTrue(repo.refreshCalls.last().force)
+    assertEquals(FeedQueries.discoverQuery(DiscoverCategory.FOR_YOU), repo.refreshCalls.last().query)
+    // 喜好变化不会改主页频道数组。
+    assertEquals(FeedQueries.DEFAULT_HOME_CHANNELS, viewModel.state.value.homeChannels)
+  }
+
+
+  @Test
+  fun pullRefresh_resetsAccumulatedPagesToSinglePageOf24_andRequestsScrollToTop() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = true)) }
+    val viewModel = DiscoverViewModel(repo)
+    val firstPage = repo.pageFlow(FOR_YOU_QUERY, 1)
+    val secondPage = repo.pageFlow(FOR_YOU_QUERY, 2)
+    firstPage.value = (1L..24L).map { repoCard(it) }
+    runCurrent()
+    viewModel.loadMore()
+    secondPage.value = (25L..48L).map { repoCard(it) }
+    runCurrent()
+    assertEquals(48, viewModel.state.value.cards.size)
+    val tickBefore = viewModel.state.value.scrollToTopTick
+
+    // 刷新后整个主页只保留新的一页 24 条，不能残留第 2 页的 24 条。
+    firstPage.value = (101L..124L).map { repoCard(it) }
+    viewModel.onPullRefresh()
+    runCurrent()
+    assertEquals(24, viewModel.state.value.cards.size)
+    assertTrue(viewModel.state.value.cards.all { it.repo.id in 101L..124L })
+    assertTrue(viewModel.state.value.scrollToTopTick > tickBefore)
+    assertTrue(viewModel.state.value.hasMore)
+
+    // 第 2 页的旧订阅已取消，旧数据不能再混回刷新后的 24 条列表。
+    secondPage.value = (25L..48L).map { repoCard(it) }
+    runCurrent()
+    assertEquals(24, viewModel.state.value.cards.size)
+    assertTrue(viewModel.state.value.cards.all { it.repo.id in 101L..124L })
   }
 }

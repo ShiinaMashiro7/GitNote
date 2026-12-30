@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.AppResult
+import com.gitnote.app.core.common.DiscoverCategory
 import com.gitnote.app.core.common.runCatchingSuspend
 import com.gitnote.app.core.model.Account
 import com.gitnote.app.core.model.AppSettings
@@ -225,6 +226,23 @@ class ProfileViewModel(
           busy = if (it.busy == ProfileBusy.LOAD_DEMO) null else it.busy,
           notice = notice,
         )
+      }
+    }
+  }
+
+  /**
+   * 保存设置里的“喜好设置”：只在仓库层更新喜好数组并丢弃旧推荐会话，
+   * 不改主页频道数组。结果通过 observeSettings 回写 UI；失败时走现有错误提示。
+   */
+  fun setPreferredInterests(categories: List<DiscoverCategory>) {
+    viewModelScope.launch {
+      val error =
+        when (val result = runCatchingSuspend { repository.setSelectedInterests(categories) }) {
+          is AppResult.Success -> null
+          is AppResult.Failure -> result.error
+        }
+      if (error != null) {
+        _uiState.update { it.copy(notice = ProfileNotice.Error(error)) }
       }
     }
   }

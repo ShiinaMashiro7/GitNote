@@ -132,11 +132,11 @@ class SearchViewModel(
     }
   }
 
-  /** 下拉刷新仓库结果：强制请求第 1 页。 */
+  /** 下拉刷新仓库结果：强制请求第 1 页，成功后给出手动刷新完成的一次性提示。 */
   fun refreshRepos() {
     val current = _state.value
     if (current.mode != SearchMode.REPOS || current.submittedQuery.isBlank()) return
-    startRepoRefresh(current.submittedQuery, force = true)
+    startRepoRefresh(current.submittedQuery, force = true, notifySuccess = true)
   }
 
   /** 仓库错误态重试。 */
@@ -207,7 +207,7 @@ class SearchViewModel(
   }
 
   fun consumeNotice() {
-    _state.update { it.copy(bookmarkFailed = false) }
+    _state.update { it.copy(bookmarkFailed = false, refreshSucceeded = false) }
   }
 
   // ---- 内部实现 ----
@@ -247,8 +247,10 @@ class SearchViewModel(
             repoRefreshInFlight = false,
             stale = false,
             offline = false,
+            refreshError = null,
             repoError = null,
             loadMoreError = null,
+            refreshSucceeded = false,
           )
         }
         repoFeedKey.value = RepoFeedKey(query = term, pages = 1, token = repoFeedKey.value.token + 1)
@@ -267,8 +269,10 @@ class SearchViewModel(
             repoRefreshInFlight = false,
             stale = false,
             offline = false,
+            refreshError = null,
             repoError = null,
             loadMoreError = null,
+            refreshSucceeded = false,
             authors = emptyList(),
             authorsLoading = true,
             authorsError = null,
@@ -296,8 +300,10 @@ class SearchViewModel(
         repoRefreshInFlight = false,
         stale = false,
         offline = false,
+        refreshError = null,
         repoError = null,
         loadMoreError = null,
+        refreshSucceeded = false,
         authors = emptyList(),
         authorsLoading = false,
         authorsError = null,
@@ -306,7 +312,7 @@ class SearchViewModel(
     repoFeedKey.value = RepoFeedKey(query = null, pages = 1, token = repoFeedKey.value.token + 1)
   }
 
-  private fun startRepoRefresh(term: String, force: Boolean) {
+  private fun startRepoRefresh(term: String, force: Boolean, notifySuccess: Boolean = false) {
     refreshJob?.cancel()
     loadMoreJob?.cancel()
     _state.update {
@@ -316,7 +322,9 @@ class SearchViewModel(
         isLoadingMore = false,
         repoRefreshInFlight = true,
         repoError = null,
+        refreshError = null,
         loadMoreError = null,
+        refreshSucceeded = false,
       )
     }
     refreshJob = viewModelScope.launch {
@@ -332,8 +340,11 @@ class SearchViewModel(
               repoRefreshInFlight = false,
               stale = false,
               offline = false,
+              refreshError = null,
               repoError = null,
               hasMore = result.value.hasMore && FeedQueries.maxPages() > 1,
+              // 仅用户主动下拉刷新才提示；自动刷新与错误态重试不打扰用户。
+              refreshSucceeded = notifySuccess,
             )
           }
         }
@@ -346,8 +357,10 @@ class SearchViewModel(
               repoRefreshInFlight = false,
               stale = hasCache,
               offline = hasCache && result.error is AppError.Offline,
+              refreshError = if (hasCache) result.error else null,
               repoError = if (hasCache) null else result.error,
               hasMore = if (hasCache) current.hasMore else false,
+              refreshSucceeded = false,
             )
           }
         }

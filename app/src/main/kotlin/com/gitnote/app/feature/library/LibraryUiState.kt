@@ -35,6 +35,9 @@ sealed interface LibraryNotice {
 
   /** 手动刷新成功且当前来源存在有更新的项目；[count] 与当前来源“有更新 N”筛选一致。 */
   data class UpdatesAvailable(val count: Int) : LibraryNotice
+
+  /** 手动刷新成功且当前来源没有更新的项目；用于确认下拉/按钮刷新已经完成。 */
+  data object Refreshed : LibraryNotice
 }
 
 /** 每个来源各自记住的搜索 / 排序 / “有更新”筛选 / 列表数据。 */

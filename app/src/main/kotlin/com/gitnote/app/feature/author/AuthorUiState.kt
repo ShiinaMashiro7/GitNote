@@ -134,6 +134,8 @@ data class AuthorUiState(
   val loading: Boolean = true,
   val loadingMore: Boolean = false,
   val loadMoreFailed: Boolean = false,
+  /** 加载更多失败的具体原因；页脚据此区分超时与离线等。 */
+  val loadMoreError: AppError? = null,
   val refreshFailed: Boolean = false,
   val refreshError: AppError? = null,
   val initialLoadDone: Boolean = false,

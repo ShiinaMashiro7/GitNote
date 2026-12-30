@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
   alias(libs.plugins.android.application)
@@ -7,8 +8,8 @@ plugins {
   alias(libs.plugins.ksp)
 }
 
-val defaultAppVersionCode = 1
-val defaultAppVersionName = "0.0.1"
+val defaultAppVersionCode = 2
+val defaultAppVersionName = "0.0.2"
 
 val localProperties = Properties().apply {
   val file = rootProject.file("local.properties")
@@ -152,7 +153,11 @@ android {
 }
 
 kotlin {
-  jvmToolchain(17)
+  // Build with JDK 21 while keeping the app's Java/Kotlin bytecode target at 17.
+  jvmToolchain(21)
+  compilerOptions {
+    jvmTarget.set(JvmTarget.JVM_17)
+  }
 }
 
 ksp {

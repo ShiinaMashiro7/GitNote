@@ -30,16 +30,24 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,23 +63,31 @@ import androidx.compose.ui.unit.sp
 import com.gitnote.app.R
 import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.common.DiscoverCategory
+import com.gitnote.app.core.common.FeedQueries
+import com.gitnote.app.core.model.RepoCard
 import com.gitnote.app.core.common.githubAvatarUrl
+import com.gitnote.app.core.designsystem.components.CategoryPickerDialog
 import com.gitnote.app.core.designsystem.components.EmptyState
 import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
-import com.gitnote.app.core.designsystem.components.OfflineBanner
+import com.gitnote.app.core.designsystem.components.GitNoteSnackbarHost
+import com.gitnote.app.core.designsystem.components.discoverCategoryLabel
 import com.gitnote.app.core.designsystem.components.PillTab
 import com.gitnote.app.core.designsystem.components.PillTabStyle
 import com.gitnote.app.core.designsystem.components.PrefetchImagesEffect
 import com.gitnote.app.core.designsystem.components.RepoCardView
-import com.gitnote.app.core.designsystem.components.StaleBanner
 import com.gitnote.app.core.designsystem.icons.GitNoteIcons
+import com.gitnote.app.core.designsystem.theme.GitNoteBody
 import com.gitnote.app.core.designsystem.theme.GitNoteFeedBackground
 import com.gitnote.app.core.designsystem.theme.GitNoteInk
 import com.gitnote.app.core.designsystem.theme.GitNoteLine
 import com.gitnote.app.core.designsystem.theme.GitNoteMuted
+import com.gitnote.app.core.designsystem.theme.GitNoteSoft
 import com.gitnote.app.core.designsystem.theme.GitNoteRed
 import com.gitnote.app.core.designsystem.theme.GitNoteSurface
+import com.gitnote.app.feature.feed.FeedRefreshErrorBanner
+import com.gitnote.app.feature.feed.feedErrorText
+import com.gitnote.app.feature.feed.feedLoadMoreErrorText
 
 /**
  * 发现页纯 UI：顶部分类 tabs + 搜索图标，内容为双列瀑布流卡片。
@@ -91,15 +107,53 @@ internal fun DiscoverScreen(
   onAuthorClick: (String) -> Unit,
   onAiClick: (Long) -> Unit,
   onBookmarkClick: (Long) -> Unit,
+  onDismissRecommendation: (Long) -> Unit,
+  onUndoDismissRecommendation: (Long) -> Unit,
+  onRecommendationNoticeShown: () -> Unit,
+  onSaveHomeChannels: (List<DiscoverCategory>) -> Unit,
   onNoticeShown: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
+  var showChannelDialog by remember { mutableStateOf(false) }
+  var dismissCandidate by remember { mutableStateOf<RepoCard?>(null) }
   val bookmarkFailedText = stringResource(R.string.feed_bookmark_failed)
-  LaunchedEffect(state.bookmarkFailed) {
-    if (state.bookmarkFailed) {
-      snackbarHostState.showSnackbar(bookmarkFailedText)
+  val refreshSucceededText = stringResource(R.string.feed_refresh_success)
+  val recommendationDismissedText = stringResource(R.string.feed_recommend_dismissed)
+  val recommendationUndoText = stringResource(R.string.feed_recommend_undo)
+  val recommendationActionFailedText = stringResource(R.string.feed_recommend_action_failed)
+  LaunchedEffect(state.bookmarkFailed, state.refreshSucceeded) {
+    val message =
+      when {
+        state.bookmarkFailed -> bookmarkFailedText
+        state.refreshSucceeded -> refreshSucceededText
+        else -> null
+      }
+    if (message != null) {
+      snackbarHostState.showSnackbar(message)
       onNoticeShown()
+    }
+  }
+
+  LaunchedEffect(state.recommendationNotice) {
+    when (val notice = state.recommendationNotice) {
+      null -> Unit
+      RecommendationNotice.ActionFailed -> {
+        snackbarHostState.showSnackbar(recommendationActionFailedText)
+        onRecommendationNoticeShown()
+      }
+      is RecommendationNotice.Dismissed -> {
+        val result =
+          snackbarHostState.showSnackbar(
+            message = recommendationDismissedText,
+            actionLabel = recommendationUndoText,
+            duration = SnackbarDuration.Long,
+          )
+        if (result == SnackbarResult.ActionPerformed) {
+          onUndoDismissRecommendation(notice.repoId)
+        }
+        onRecommendationNoticeShown()
+      }
     }
   }
 
@@ -116,7 +170,9 @@ internal fun DiscoverScreen(
     Column(modifier = Modifier.fillMaxSize()) {
       DiscoverTopBar(
         selected = state.category,
+        homeChannels = state.homeChannels,
         onCategoryClick = onCategoryClick,
+        onEditChannels = { showChannelDialog = true },
         onSearchClick = onSearchClick,
       )
       PullToRefreshBox(
@@ -152,13 +208,14 @@ internal fun DiscoverScreen(
           }
           else -> {
             Column(modifier = Modifier.fillMaxSize()) {
-              FeedStatusBanner(stale = state.stale, offline = state.offline)
+              FeedRefreshErrorBanner(error = state.refreshError, onRetry = onRetry)
               DiscoverGrid(
                 state = state,
                 onRepoClick = onRepoClick,
                 onAuthorClick = onAuthorClick,
                 onAiClick = onAiClick,
                 onBookmarkClick = onBookmarkClick,
+                onCardLongPress = { card -> dismissCandidate = card },
                 onLoadMore = onLoadMore,
                 onRetryLoadMore = onRetryLoadMore,
               )
@@ -167,9 +224,81 @@ internal fun DiscoverScreen(
         }
       }
     }
-    SnackbarHost(
+    GitNoteSnackbarHost(
       hostState = snackbarHostState,
-      modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 8.dp),
+      modifier = Modifier.align(Alignment.BottomCenter),
+    )
+  }
+  if (showChannelDialog) {
+    CategoryPickerDialog(
+      title = stringResource(R.string.feed_channels_dialog_title),
+      description = stringResource(R.string.feed_channels_dialog_description, FeedQueries.MAX_HOME_CHANNELS),
+      selected = state.homeChannels,
+      maxSelections = FeedQueries.MAX_HOME_CHANNELS,
+      resetLabel = stringResource(R.string.feed_channels_reset),
+      resetSelection = FeedQueries.DEFAULT_HOME_CHANNELS,
+      emptySelectionLabel = stringResource(R.string.feed_channels_empty),
+      onDismiss = { showChannelDialog = false },
+      onSave = { channels ->
+        showChannelDialog = false
+        onSaveHomeChannels(channels)
+      },
+    )
+  }
+  dismissCandidate?.let { card ->
+    AlertDialog(
+      onDismissRequest = { dismissCandidate = null },
+      containerColor = GitNoteSurface,
+      shape = RoundedCornerShape(20.dp),
+      title = {
+        Text(
+          text = stringResource(R.string.feed_recommend_dialog_title),
+          color = GitNoteInk,
+          fontSize = 17.sp,
+          lineHeight = 24.sp,
+          fontWeight = FontWeight.Bold,
+        )
+      },
+      text = {
+        Text(
+          text =
+            stringResource(
+              R.string.feed_recommend_dialog_message,
+              card.repo.name.ifBlank { card.repo.fullName },
+            ),
+          color = GitNoteBody,
+          fontSize = 14.sp,
+          lineHeight = 22.sp,
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            dismissCandidate = null
+            onDismissRecommendation(card.repo.id)
+          },
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+          Text(
+            text = stringResource(R.string.feed_recommend_not_interested),
+            color = GitNoteRed,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { dismissCandidate = null },
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+          Text(
+            text = stringResource(R.string.category_picker_cancel),
+            color = GitNoteMuted,
+            fontSize = 14.sp,
+          )
+        }
+      },
     )
   }
 }
@@ -177,20 +306,23 @@ internal fun DiscoverScreen(
 @Composable
 private fun DiscoverTopBar(
   selected: DiscoverCategory,
+  homeChannels: List<DiscoverCategory>,
   onCategoryClick: (DiscoverCategory) -> Unit,
+  onEditChannels: () -> Unit,
   onSearchClick: () -> Unit,
 ) {
+  val visibleTabs = remember(homeChannels) { listOf(DiscoverCategory.FOR_YOU) + homeChannels }
   Row(
     modifier = Modifier.fillMaxWidth().background(GitNoteSurface).heightIn(min = 52.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     LazyRow(
       modifier = Modifier.weight(1f),
-      contentPadding = PaddingValues(start = 9.dp, end = 4.dp),
-      horizontalArrangement = Arrangement.spacedBy(23.dp),
+      contentPadding = PaddingValues(start = 9.dp, end = 2.dp),
+      horizontalArrangement = Arrangement.spacedBy(7.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      items(DiscoverCategory.entries.toList(), key = { it.name }) { category ->
+      items(visibleTabs, key = { it.name }) { category ->
         PillTab(
           text = discoverCategoryLabel(category),
           selected = category == selected,
@@ -198,16 +330,50 @@ private fun DiscoverTopBar(
           style = PillTabStyle.UNDERLINE,
         )
       }
+      // “编辑”永远排在频道数组的最后方，用户滑到 tab 栏末尾即可看到并点击。
+      item(key = "edit_channels") { ChannelEditItem(onClick = onEditChannels) }
     }
     GitNoteIconButton(
       icon = GitNoteIcons.Search,
       contentDescription = stringResource(R.string.feed_action_search),
       onClick = onSearchClick,
       tint = GitNoteInk,
-      modifier = Modifier.padding(end = 4.dp),
+      buttonSize = 40.dp,
+      modifier = Modifier.padding(end = 2.dp),
     )
   }
 }
+
+/** tab 栏末尾的“编辑”入口：打开主页频道编辑器，与 tab 一起横向滚动。 */
+@Composable
+private fun ChannelEditItem(onClick: () -> Unit) {
+  Row(
+    modifier =
+      Modifier
+        .heightIn(min = 34.dp)
+        .clip(RoundedCornerShape(18.dp))
+        .background(GitNoteSoft)
+        .clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 10.dp, vertical = 7.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.Center,
+  ) {
+    Text(
+      text = stringResource(R.string.feed_channels_edit),
+      color = GitNoteRed,
+      fontSize = 13.5.sp,
+      lineHeight = 18.sp,
+      fontWeight = FontWeight.SemiBold,
+      maxLines = 1,
+    )
+  }
+}
+
+/** 触底加载锁观察到的滚动状态：是否正处于拖动/惯性滑动，以及是否接近列表底部。 */
+private data class ScrollSample(
+  val scrolling: Boolean,
+  val nearBottom: Boolean,
+)
 
 @Composable
 private fun DiscoverGrid(
@@ -216,13 +382,44 @@ private fun DiscoverGrid(
   onAuthorClick: (String) -> Unit,
   onAiClick: (Long) -> Unit,
   onBookmarkClick: (Long) -> Unit,
+  onCardLongPress: (RepoCard) -> Unit,
   onLoadMore: () -> Unit,
   onRetryLoadMore: () -> Unit,
 ) {
+  val gridState = rememberLazyStaggeredGridState()
+  val latestState by rememberUpdatedState(state)
+  val latestOnLoadMore by rememberUpdatedState(onLoadMore)
+  LaunchedEffect(gridState, state.category, state.scrollToTopTick) {
+    // 只在进入新频道或刷新成功后回到顶部；加载更多不递增 tick，不会把列表滚回顶部。
+    gridState.scrollToItem(0)
+    val loadGate = LoadMoreGate()
+    snapshotFlow {
+      val layout = gridState.layoutInfo
+      val lastVisible = layout.visibleItemsInfo.maxOfOrNull { it.index } ?: -1
+      val total = layout.totalItemsCount
+      ScrollSample(
+        scrolling = gridState.isScrollInProgress,
+        nearBottom = total > 0 && lastVisible >= total - 2,
+      )
+    }.collect { sample ->
+      if (loadGate.onSample(sample.scrolling, sample.nearBottom)) {
+        val current = latestState
+        if (
+          current.hasMore &&
+            !current.isLoadingMore &&
+            !current.isInitialLoading &&
+            !current.isRefreshing &&
+            !current.refreshInFlight
+        ) {
+          latestOnLoadMore()
+        }
+      }
+    }
+  }
   LazyVerticalStaggeredGrid(
     columns = StaggeredGridCells.Fixed(2),
     modifier = Modifier.fillMaxSize(),
-    state = rememberLazyStaggeredGridState(),
+    state = gridState,
     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalItemSpacing = 9.dp,
@@ -234,6 +431,7 @@ private fun DiscoverGrid(
         onAuthorClick = { onAuthorClick(card.repo.ownerLogin) },
         onBookmarkClick = { onBookmarkClick(card.repo.id) },
         onAiClick = { onAiClick(card.repo.id) },
+        onLongClick = { onCardLongPress(card) },
       )
     }
     item(span = StaggeredGridItemSpan.FullLine) {
@@ -241,7 +439,7 @@ private fun DiscoverGrid(
         hasMore = state.hasMore,
         isLoadingMore = state.isLoadingMore,
         refreshInFlight = state.refreshInFlight,
-        loadMoreFailed = state.loadMoreError != null,
+        loadMoreError = state.loadMoreError,
         cardCount = state.cards.size,
         onLoadMore = onLoadMore,
         onRetryLoadMore = onRetryLoadMore,
@@ -256,7 +454,7 @@ private fun FeedFooter(
   hasMore: Boolean,
   isLoadingMore: Boolean,
   refreshInFlight: Boolean,
-  loadMoreFailed: Boolean,
+  loadMoreError: AppError?,
   cardCount: Int,
   onLoadMore: () -> Unit,
   onRetryLoadMore: () -> Unit,
@@ -266,8 +464,8 @@ private fun FeedFooter(
     contentAlignment = Alignment.Center,
   ) {
     when {
-      loadMoreFailed -> Text(
-        text = stringResource(R.string.feed_load_more_failed),
+      loadMoreError != null -> Text(
+        text = feedLoadMoreErrorText(loadMoreError),
         color = GitNoteRed,
         fontSize = 12.5.sp,
         lineHeight = 18.sp,
@@ -279,10 +477,22 @@ private fun FeedFooter(
             .padding(horizontal = 12.dp, vertical = 8.dp),
       )
       isLoadingMore || (hasMore && refreshInFlight) -> LoadingMoreRow()
-      hasMore -> {
-        // 页脚进入可见区域时自动加载下一页；卡片数量变化（新一页到达）后若页脚仍可见会继续加载。
-        LaunchedEffect(cardCount, refreshInFlight) { onLoadMore() }
-        LoadingMoreRow()
+      hasMore -> Row(
+        modifier =
+          Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button, onClick = onLoadMore)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        // 自动触底加载由 DiscoverGrid 的触底锁触发；这里保留手动兜底（内容不足一屏或用户想立即加载时）。
+        Text(
+          text = stringResource(R.string.feed_load_more_action),
+          color = GitNoteRed,
+          fontSize = 12.5.sp,
+          lineHeight = 18.sp,
+          fontWeight = FontWeight.SemiBold,
+        )
       }
       else -> if (cardCount > 0) {
         Text(
@@ -307,15 +517,6 @@ private fun LoadingMoreRow() {
       fontSize = 12.sp,
       lineHeight = 17.sp,
     )
-  }
-}
-
-/** 离线/过期提示条；离线优先，两者不同时出现。 */
-@Composable
-internal fun FeedStatusBanner(stale: Boolean, offline: Boolean, modifier: Modifier = Modifier) {
-  when {
-    offline -> OfflineBanner(modifier = modifier, text = stringResource(R.string.feed_banner_offline))
-    stale -> StaleBanner(modifier = modifier, text = stringResource(R.string.feed_banner_stale))
   }
 }
 
@@ -378,29 +579,4 @@ private fun SkeletonCard(blockColor: Color, coverHeight: Dp) {
   }
 }
 
-@Composable
-private fun discoverCategoryLabel(category: DiscoverCategory): String =
-  stringResource(
-    when (category) {
-      DiscoverCategory.FOR_YOU -> R.string.feed_category_for_you
-      DiscoverCategory.AI_TOOLS -> R.string.feed_category_ai_tools
-      DiscoverCategory.PRODUCTIVITY -> R.string.feed_category_productivity
-      DiscoverCategory.LIFESTYLE -> R.string.feed_category_lifestyle
-      DiscoverCategory.DESIGN -> R.string.feed_category_design
-      DiscoverCategory.DEVELOPMENT -> R.string.feed_category_development
-      DiscoverCategory.FUN -> R.string.feed_category_fun
-    },
-  )
-
-/** 把 [AppError] 映射为 strings_feed.xml 中的固定文案。 */
-@Composable
-internal fun feedErrorText(error: AppError): String =
-  when (error) {
-    AppError.Offline -> stringResource(R.string.feed_error_offline)
-    AppError.Timeout -> stringResource(R.string.feed_error_timeout)
-    is AppError.RateLimited -> stringResource(R.string.feed_error_rate_limited)
-    AppError.Unauthorized -> stringResource(R.string.feed_error_unauthorized)
-    AppError.NotFound -> stringResource(R.string.feed_error_not_found)
-    is AppError.Http -> stringResource(R.string.feed_error_http, error.code)
-    else -> stringResource(R.string.feed_error_unknown)
-  }
+/** 把 [AppError] 映射为 strings_feed.xml 中的固定文案（由 feature/feed/FeedStatusUi.kt 统一实现）。 */

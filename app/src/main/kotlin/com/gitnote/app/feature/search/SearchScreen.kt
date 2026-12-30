@@ -35,7 +35,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -69,14 +68,13 @@ import com.gitnote.app.core.designsystem.components.DividerLine
 import com.gitnote.app.core.designsystem.components.EmptyState
 import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
+import com.gitnote.app.core.designsystem.components.GitNoteSnackbarHost
 import com.gitnote.app.core.designsystem.components.LoadingState
-import com.gitnote.app.core.designsystem.components.OfflineBanner
 import com.gitnote.app.core.designsystem.components.Pill
 import com.gitnote.app.core.designsystem.components.PillTab
 import com.gitnote.app.core.designsystem.components.PillTabStyle
 import com.gitnote.app.core.designsystem.components.PrefetchImagesEffect
 import com.gitnote.app.core.designsystem.components.RepoCardView
-import com.gitnote.app.core.designsystem.components.StaleBanner
 import com.gitnote.app.core.designsystem.icons.GitNoteIcons
 import com.gitnote.app.core.designsystem.theme.GitNoteFeedBackground
 import com.gitnote.app.core.designsystem.theme.GitNoteInk
@@ -86,6 +84,9 @@ import com.gitnote.app.core.designsystem.theme.GitNoteRed
 import com.gitnote.app.core.designsystem.theme.GitNoteSoft
 import com.gitnote.app.core.designsystem.theme.GitNoteSurface
 import com.gitnote.app.core.model.Author
+import com.gitnote.app.feature.feed.FeedRefreshErrorBanner
+import com.gitnote.app.feature.feed.feedErrorText
+import com.gitnote.app.feature.feed.feedLoadMoreErrorText
 
 /**
  * 搜索页纯 UI。
@@ -121,10 +122,17 @@ internal fun SearchScreen(
   val keyboardController = LocalSoftwareKeyboardController.current
   val snackbarHostState = remember { SnackbarHostState() }
   val bookmarkFailedText = stringResource(R.string.feed_bookmark_failed)
+  val refreshSucceededText = stringResource(R.string.feed_refresh_success)
 
-  LaunchedEffect(state.bookmarkFailed) {
-    if (state.bookmarkFailed) {
-      snackbarHostState.showSnackbar(bookmarkFailedText)
+  LaunchedEffect(state.bookmarkFailed, state.refreshSucceeded) {
+    val message =
+      when {
+        state.bookmarkFailed -> bookmarkFailedText
+        state.refreshSucceeded -> refreshSucceededText
+        else -> null
+      }
+    if (message != null) {
+      snackbarHostState.showSnackbar(message)
       onNoticeShown()
     }
   }
@@ -209,9 +217,9 @@ internal fun SearchScreen(
         }
       }
     }
-    SnackbarHost(
+    GitNoteSnackbarHost(
       hostState = snackbarHostState,
-      modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 8.dp),
+      modifier = Modifier.align(Alignment.BottomCenter),
     )
   }
 }
@@ -485,7 +493,7 @@ private fun SearchRepoResults(
     when {
       state.showRepoInitialLoading -> LoadingState(modifier = Modifier.fillMaxSize())
       state.repoCards.isEmpty() && repoError != null -> SearchScrollableMessage {
-        ErrorState(message = searchErrorText(repoError), onRetry = onRetry)
+        ErrorState(message = feedErrorText(repoError), onRetry = onRetry)
       }
       state.repoCards.isEmpty() -> SearchScrollableMessage {
         EmptyState(
@@ -498,7 +506,7 @@ private fun SearchRepoResults(
       }
       else -> {
         Column(modifier = Modifier.fillMaxSize()) {
-          SearchStatusBanner(stale = state.stale, offline = state.offline)
+          FeedRefreshErrorBanner(error = state.refreshError, onRetry = onRetry)
           LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = Modifier.fillMaxSize(),
@@ -521,7 +529,7 @@ private fun SearchRepoResults(
                 hasMore = state.hasMore,
                 isLoadingMore = state.isLoadingMore,
                 refreshInFlight = state.repoRefreshInFlight,
-                loadMoreFailed = state.loadMoreError != null,
+                loadMoreError = state.loadMoreError,
                 cardCount = state.repoCards.size,
                 onLoadMore = onLoadMore,
                 onRetryLoadMore = onRetryLoadMore,
@@ -539,7 +547,7 @@ private fun SearchRepoFooter(
   hasMore: Boolean,
   isLoadingMore: Boolean,
   refreshInFlight: Boolean,
-  loadMoreFailed: Boolean,
+  loadMoreError: AppError?,
   cardCount: Int,
   onLoadMore: () -> Unit,
   onRetryLoadMore: () -> Unit,
@@ -549,8 +557,8 @@ private fun SearchRepoFooter(
     contentAlignment = Alignment.Center,
   ) {
     when {
-      loadMoreFailed -> Text(
-        text = stringResource(R.string.feed_load_more_failed),
+      loadMoreError != null -> Text(
+        text = feedLoadMoreErrorText(loadMoreError),
         color = GitNoteRed,
         fontSize = 12.5.sp,
         lineHeight = 18.sp,
@@ -604,7 +612,7 @@ private fun SearchAuthorResults(
     when {
       state.authorsLoading -> LoadingState(modifier = Modifier.fillMaxSize())
       authorsError != null -> SearchScrollableMessage {
-        ErrorState(message = searchErrorText(authorsError), onRetry = onRetry)
+        ErrorState(message = feedErrorText(authorsError), onRetry = onRetry)
       }
       state.authorsEmpty -> SearchScrollableMessage {
         EmptyState(
@@ -684,14 +692,6 @@ private fun AuthorRow(author: Author, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SearchStatusBanner(stale: Boolean, offline: Boolean, modifier: Modifier = Modifier) {
-  when {
-    offline -> OfflineBanner(modifier = modifier, text = stringResource(R.string.feed_banner_offline))
-    stale -> StaleBanner(modifier = modifier, text = stringResource(R.string.feed_banner_stale))
-  }
-}
-
-@Composable
 private fun SearchScrollableMessage(content: @Composable () -> Unit) {
   Column(
     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -701,15 +701,3 @@ private fun SearchScrollableMessage(content: @Composable () -> Unit) {
     content()
   }
 }
-
-@Composable
-private fun searchErrorText(error: AppError): String =
-  when (error) {
-    AppError.Offline -> stringResource(R.string.feed_error_offline)
-    AppError.Timeout -> stringResource(R.string.feed_error_timeout)
-    is AppError.RateLimited -> stringResource(R.string.feed_error_rate_limited)
-    AppError.Unauthorized -> stringResource(R.string.feed_error_unauthorized)
-    AppError.NotFound -> stringResource(R.string.feed_error_not_found)
-    is AppError.Http -> stringResource(R.string.feed_error_http, error.code)
-    else -> stringResource(R.string.feed_error_unknown)
-  }

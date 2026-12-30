@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- debug 专用：让 localhost MockWebServer 的 http 测试可以运行；release 不合并此文件。 -->
+  <application android:networkSecurityConfig="@xml/network_security_config_debug" />
+</manifest>

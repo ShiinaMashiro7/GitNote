@@ -420,6 +420,53 @@ class SearchViewModelTest {
   }
 
   @Test
+  fun refreshTimeout_withCache_keepsErrorTypeForBanner() = runTest {
+    val repo = TestRepository()
+    var fail = false
+    repo.refreshHandler = { _, _, page, _ ->
+      if (fail) AppResult.Failure(AppError.Timeout) else AppResult.Success(PageResult(page = page, hasMore = true))
+    }
+    val viewModel = SearchViewModel(repo, origin = "discover")
+    viewModel.onQueryChange("kotlin")
+    viewModel.submit()
+    repo.pageFlow("kotlin", 1).value = listOf(repoCard(1), repoCard(2))
+
+    fail = true
+    viewModel.refreshRepos()
+
+    val state = viewModel.state.value
+    assertEquals(AppError.Timeout, state.refreshError)
+    assertTrue(state.stale)
+    assertFalse(state.offline)
+    assertFalse(state.refreshSucceeded)
+    assertNull(state.repoError)
+    assertEquals(listOf(1L, 2L), state.repoCards.map { it.repo.id })
+  }
+
+  @Test
+  fun refreshReposSuccess_setsConsumableNotice_andAutoSearchStaysQuiet() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = false)) }
+    val viewModel = SearchViewModel(repo, origin = "discover")
+    viewModel.onQueryChange("kotlin")
+    viewModel.submit()
+    repo.pageFlow("kotlin", 1).value = listOf(repoCard(1))
+
+    // 首次提交的自动加载不弹提示。
+    assertFalse(viewModel.state.value.refreshSucceeded)
+
+    viewModel.refreshRepos()
+    assertTrue(viewModel.state.value.refreshSucceeded)
+    assertNull(viewModel.state.value.refreshError)
+
+    viewModel.consumeNotice()
+    assertFalse(viewModel.state.value.refreshSucceeded)
+
+    viewModel.retryRepos()
+    assertFalse(viewModel.state.value.refreshSucceeded)
+  }
+
+  @Test
   fun refreshFailure_withCache_marksStaleOffline_andKeepsCards() = runTest {
     val repo = TestRepository()
     var fail = false

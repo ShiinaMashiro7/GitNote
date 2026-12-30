@@ -165,65 +165,95 @@ fun ErrorState(
   }
 }
 
-/** 离线提示条（V2 `.off`）：浅琥珀底 + 离线图标 + 文案。 */
+/** 离线提示条（V2 `.off`）：浅琥珀底 + 离线图标 + 文案；可选尾部操作（如“重试”）。 */
 @Composable
-fun OfflineBanner(modifier: Modifier = Modifier, text: String? = null) {
-  val label = text ?: stringResource(R.string.gn_state_offline)
-  Row(
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .background(GitNoteWarnBackground)
-        .padding(horizontal = 12.dp, vertical = 6.dp)
-        .semantics(mergeDescendants = true) {},
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.Center,
-  ) {
-    Icon(
-      imageVector = GitNoteIcons.Offline,
-      contentDescription = null,
-      tint = GitNoteWarnText,
-      modifier = Modifier.size(14.dp),
-    )
-    Spacer(Modifier.width(5.dp))
-    Text(
-      text = label,
-      color = GitNoteWarnText,
-      fontSize = 12.sp,
-      lineHeight = 17.sp,
-      textAlign = TextAlign.Center,
-    )
-  }
+fun OfflineBanner(
+  modifier: Modifier = Modifier,
+  text: String? = null,
+  actionLabel: String? = null,
+  onAction: (() -> Unit)? = null,
+) {
+  StatusBanner(
+    modifier = modifier,
+    icon = GitNoteIcons.Offline,
+    container = GitNoteWarnBackground,
+    content = GitNoteWarnText,
+    text = text ?: stringResource(R.string.gn_state_offline),
+    actionLabel = actionLabel,
+    onAction = onAction,
+  )
 }
 
-/** 过期内容提示条：浅紫底 + 时钟图标 + 文案，表示当前展示的可能是缓存。 */
+/** 过期内容提示条：浅紫底 + 时钟图标 + 文案，表示当前展示的可能是缓存；可选尾部操作（如“重试”）。 */
 @Composable
-fun StaleBanner(modifier: Modifier = Modifier, text: String? = null) {
-  val label = text ?: stringResource(R.string.gn_state_stale)
+fun StaleBanner(
+  modifier: Modifier = Modifier,
+  text: String? = null,
+  actionLabel: String? = null,
+  onAction: (() -> Unit)? = null,
+) {
+  StatusBanner(
+    modifier = modifier,
+    icon = GitNoteIcons.Clock,
+    container = GitNoteStaleBackground,
+    content = GitNoteStaleText,
+    text = text ?: stringResource(R.string.gn_state_stale),
+    actionLabel = actionLabel,
+    onAction = onAction,
+  )
+}
+
+/** 离线/过期两类提示条共用的布局；操作区仅在文案与回调成对提供时出现。 */
+@Composable
+private fun StatusBanner(
+  icon: ImageVector,
+  container: Color,
+  content: Color,
+  text: String,
+  actionLabel: String?,
+  onAction: (() -> Unit)?,
+  modifier: Modifier = Modifier,
+) {
   Row(
     modifier =
       modifier
         .fillMaxWidth()
-        .background(GitNoteStaleBackground)
+        .background(container)
         .padding(horizontal = 12.dp, vertical = 6.dp)
         .semantics(mergeDescendants = true) {},
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.Center,
   ) {
     Icon(
-      imageVector = GitNoteIcons.Clock,
+      imageVector = icon,
       contentDescription = null,
-      tint = GitNoteStaleText,
+      tint = content,
       modifier = Modifier.size(14.dp),
     )
     Spacer(Modifier.width(5.dp))
     Text(
-      text = label,
-      color = GitNoteStaleText,
+      text = text,
+      color = content,
       fontSize = 12.sp,
       lineHeight = 17.sp,
       textAlign = TextAlign.Center,
+      modifier = Modifier.weight(1f, fill = false),
     )
+    if (actionLabel != null && onAction != null) {
+      Spacer(Modifier.width(4.dp))
+      Text(
+        text = actionLabel,
+        color = content,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier =
+          Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onAction)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+      )
+    }
   }
 }
 

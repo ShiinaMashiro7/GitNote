@@ -139,9 +139,14 @@ abstract class MaintenanceDao {
 
   // ---- 容量/预算裁剪（默认上限见 StorageDefaults） ----
 
+  /**
+   * 推荐会话页由仓库层按会话生命周期覆盖/失效，不参与普通搜索页的 LRU 裁剪：
+   * 否则打开很多搜索页后，正在使用的推荐页可能被删掉，导致推荐加载更多无页可读。
+   */
   @Query(
-    "DELETE FROM search_page_cache WHERE cache_key NOT IN (" +
-      "SELECT cache_key FROM search_page_cache ORDER BY fetched_at DESC, cache_key DESC LIMIT :maxPages)",
+    "DELETE FROM search_page_cache WHERE query_text NOT LIKE 'gitnote:recommend:%' AND cache_key NOT IN (" +
+      "SELECT cache_key FROM search_page_cache WHERE query_text NOT LIKE 'gitnote:recommend:%' " +
+      "ORDER BY fetched_at DESC, cache_key DESC LIMIT :maxPages)",
   )
   abstract suspend fun trimSearchPages(maxPages: Int = StorageDefaults.SEARCH_PAGE_MAX): Int
 

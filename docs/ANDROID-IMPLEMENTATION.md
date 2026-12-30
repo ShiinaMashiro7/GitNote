@@ -51,6 +51,13 @@ app/schemas/                      Room 导出的数据库 schema
 | 收藏与历史 | 本地收藏、GitHub Star、最近看过、隐藏项目及更新标记；底部角标统计有更新的收藏/Star。 |
 | 设置与数据 | 网络代理、翻译设置、AI 配置、清除缓存、清除个人数据；debug 构建额外提供演示数据入口。 |
 
+### 提示与反馈约定
+
+- 加载失败按 `AppError` 分流：无缓存时显示整页错误态与重试；已有缓存时显示“刷新超时 / 离线 / 限流 / HTTP 失败，显示已缓存内容”横幅并可重试；加载更多失败在页脚显示对应原因与重试。README 与作者页同样保留超时/离线原因。
+- 只有用户主动触发且结果本身不够明确的操作为成功提示：发现 / 热门 / 搜索下拉刷新成功显示“已刷新”；Library 手动刷新无更新时显示“已刷新，暂无更新”，有更新沿用更新数量提示。首次加载、自动刷新与错误态重试不额外提示。
+- 收藏 / Star、隐藏 / 恢复、AI 生成、翻译分块、清除数据、保存设置、登录 / 退出、复制等操作由界面状态变化或就地反馈确认结果，不再叠加 Toast / Snackbar。
+- 调试日志 Toast 仅在 debug 构建且用户手动开启“调试日志”后出现；release 不显示且不提供开关。所有用户可见的超时/失败提示都不依赖调试日志开关。
+
 ## 4. 数据层
 
 - Room 数据库 `gitnote.db`，version 1，schema 导出到 `app/schemas/` 并纳入 Git，作为后续迁移与 schema 校验的版本基线。
@@ -66,7 +73,7 @@ app/schemas/                      Room 导出的数据库 schema
 - GitHub REST 请求支持 ETag/304；公开请求可匿名访问，需要身份的接口才读取访问令牌。
 - GitHub 授权令牌、刷新令牌及 AI API Key 保存在 Android Keystore 加密存储中，不写入 Room、DataStore、日志或错误文本。
 - AI 使用用户配置的 OpenAI 兼容端点，支持 `/models` 列表发现、Chat Completions、取消、错误脱敏和 `usage.cost` 解析；没有内置额度。
-- 应用内代理通过共享 OkHttp 的 `DynamicProxySelector` 生效，只支持无认证的 HTTP 代理，不修改系统代理，也不代理 ML Kit 语言包下载。
+- 应用内代理通过共享 OkHttp 的 `DynamicProxySelector` 生效：默认关闭；关闭时回退到运行时的系统默认 `ProxySelector`（每次选路重新获取，系统选择器为空或抛异常时直连）。启用后覆盖 GitHub API、Trending 页面、OAuth 设备码接口与令牌刷新、AI 请求和 Coil 图片请求；不覆盖系统浏览器中的 GitHub 授权页，也不代理 ML Kit 语言包下载。只支持无认证、能建立 CONNECT 隧道的 HTTP/HTTPS 代理，不修改系统代理。
 - Manifest 只声明 `INTERNET`，禁止明文 HTTP，关闭云备份与设备迁移。
 - README 图片和封面通过 jsDelivr CDN 获取，不向 CDN 发送令牌、Key 或本地数据。
 
@@ -82,8 +89,8 @@ app/schemas/                      Room 导出的数据库 schema
 
 ## 7. 构建与产物
 
-- Gradle Wrapper 9.3.1，Android Gradle Plugin 9.1.1，Kotlin 2.3.20；Gradle 运行在 JDK 21，Kotlin 工具链为 JDK 17。
-- 容器构建：`docker/Dockerfile` 固定 Android cmdline-tools 24.0、platform 36、build-tools 36.0.0 和 JDK 21/17；`scripts/container-build.sh` 负责镜像缓存、源码挂载、权限和产物回写。Dockerfile 不复制项目源码，构建上下文仅为 `docker/`；镜像不存在或 Dockerfile 变化时才重建，代码修改不会触发镜像层重建。
+- Gradle Wrapper 9.3.1，Android Gradle Plugin 9.1.1，Kotlin 2.3.20；Gradle 运行与 Kotlin 工具链均使用 JDK 21（应用字节码目标仍为 Java 17）。
+- 容器构建：`docker/Dockerfile` 固定 Android cmdline-tools 24.0、platform 36、build-tools 36.0.0 和 JDK 21；`scripts/container-build.sh` 负责镜像缓存、源码挂载、权限和产物回写。Dockerfile 不复制项目源码，构建上下文仅为 `docker/`；镜像不存在或 Dockerfile 变化时才重建，代码修改不会触发镜像层重建。
 - 构建脚本默认读取 `http_proxy` / `https_proxy` / `no_proxy`（以及大写形式），也可用 `GITNOTE_HTTP_PROXY`、`GITNOTE_HTTPS_PROXY`、`GITNOTE_NO_PROXY` 覆盖。代理通过 Docker build args 传给镜像构建步骤，并以环境变量和 Gradle JVM 系统属性传入构建容器；Dockerfile 只声明构建期 `ARG`，不持久化为镜像 `ENV`。`generate-release-keystore.sh` 构建镜像时使用同一组变量。
 - 本地配置模板为 `local.properties.example`，实际 `local.properties` 被忽略。`scripts/generate-release-keystore.sh` 使用宿主 `keytool` 或现有构建镜像生成 `.run/gitnote-release.jks` 并写入本地配置，已有密钥库拒绝覆盖。
 - Release 构建开启 R8 混淆与资源压缩，规则位于 `app/proguard-rules.pro`；debug 不压缩。`proguard-rules.pro` 保留了所有 `com.google.firebase.components.ComponentRegistrar` 实现类的无参构造函数：Firebase Components 通过反射实例化注册器，`firebase-components` 的 consumer 规则只保留类名，若再删掉构造器，ML Kit 会注册失败并让 `RemoteModelManager.getInstance()` 返回 null。不要移除该规则。

@@ -64,19 +64,29 @@ object NetworkProxyRules {
  * OkHttp 的动态代理选择器：每次选路时读取最新配置，因此设置保存后无需重建 OkHttpClient。
  *
  * - 启用且配置合法：所有请求走配置的 HTTP 代理（HTTPS 由 OkHttp 发起 CONNECT）。
- * - 未启用/配置非法：回退 [fallback]（系统默认代理），保持 App 原有“跟随系统代理”的行为。
+ * - 未启用/配置非法：回退到系统默认代理选择器；该选择器同样在每次选路时重新获取，
+ *   以便系统在运行期间替换默认选择器（例如 PAC 配置变化）后仍能跟随。
+ * - 系统选择器为 null、返回空列表或抛异常时回退 [Proxy.NO_PROXY]，不让选路异常中断请求。
  */
 class DynamicProxySelector(
   private val configProvider: () -> NetworkProxyConfig,
-  private val fallback: ProxySelector? = ProxySelector.getDefault(),
+  private val fallbackProvider: () -> ProxySelector? = { ProxySelector.getDefault() },
 ) : ProxySelector() {
+
+  /** 固定使用某个回退选择器；主要供测试与显式注入使用。 */
+  constructor(configProvider: () -> NetworkProxyConfig, fallback: ProxySelector?) :
+    this(configProvider, { fallback })
+
   override fun select(uri: URI): List<Proxy> {
-    val configured = configProvider().toHttpProxy()
+    val configured = runCatching { configProvider().toHttpProxy() }.getOrNull()
     if (configured != null) return listOf(configured)
-    return fallback?.select(uri)?.takeIf { it.isNotEmpty() } ?: listOf(Proxy.NO_PROXY)
+    val fallback = runCatching { fallbackProvider() }.getOrNull()
+    val proxies = runCatching { fallback?.select(uri) }.getOrNull()
+    return proxies?.takeIf { it.isNotEmpty() } ?: listOf(Proxy.NO_PROXY)
   }
 
   override fun connectFailed(uri: URI, sa: SocketAddress, ioe: IOException) {
-    fallback?.connectFailed(uri, sa, ioe)
+    val fallback = runCatching { fallbackProvider() }.getOrNull()
+    runCatching { fallback?.connectFailed(uri, sa, ioe) }
   }
 }

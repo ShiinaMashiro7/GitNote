@@ -33,8 +33,8 @@ import kotlinx.coroutines.sync.withLock
  * - 当前在 GitHub Star 来源且账号已登录时，首次进入该来源 / 登录后自动 refreshStarredRepos(false)，
  *   同一账号只自动同步一次，避免账号 Flow 重发导致重复网络请求。
  * - 顶部刷新按钮 / 下拉刷新统一走 force = true；失败只记录 [LibraryUiState.refreshError] 并保留旧数据。
- * - 手动刷新成功且当前来源有“有更新”项目时，给一次 [LibraryNotice.UpdatesAvailable] 顶部轻提示；
- *   进入页面的自动检查不弹，避免每次进入都重复提示。
+ * - 手动刷新成功时给一次顶部轻提示：当前来源有“有更新”项目用 [LibraryNotice.UpdatesAvailable]，
+ *   没有更新用 [LibraryNotice.Refreshed]；进入页面的自动检查不弹，避免每次进入都重复提示。
  */
 class LibraryViewModel(
   private val repository: GitNoteRepository,
@@ -226,7 +226,8 @@ class LibraryViewModel(
           if (updateResult is AppResult.Failure) error = updateResult.error
         }
       } finally {
-        // 只在手动刷新成功时提示；重新读取当前来源的观察数据，避免与 Room Flow 的异步派发抢时序。
+        // 只在手动刷新成功时提示：有更新则提示数量，无更新则确认“已刷新”；
+        // 自动刷新（如进入 Star 页的首次同步）保持安静。重新读取当前来源的观察数据，避免与 Room Flow 的异步派发抢时序。
         val notice =
           if (error == null && syncUpdates && notifyUpdates) {
             val count =
@@ -237,7 +238,7 @@ class LibraryViewModel(
               } catch (_: Throwable) {
                 0
               }
-            if (count > 0) LibraryNotice.UpdatesAvailable(count) else null
+            if (count > 0) LibraryNotice.UpdatesAvailable(count) else LibraryNotice.Refreshed
           } else {
             null
           }

@@ -11,11 +11,14 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.gitnote.app.core.common.CacheKeys
+import com.gitnote.app.core.common.DiscoverCategory
+import com.gitnote.app.core.common.FeedQueries
 import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.TranslationEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -66,6 +69,8 @@ class DataStoreSettingsStore(
     networkProxyHost = this[KEY_NETWORK_PROXY_HOST] ?: "",
     networkProxyPort = this[KEY_NETWORK_PROXY_PORT] ?: 0,
     translateRepoDescriptions = this[KEY_TRANSLATE_REPO_DESCRIPTIONS] ?: false,
+    selectedInterests = decodeInterests(this[KEY_SELECTED_INTERESTS]),
+    homeChannels = decodeHomeChannels(this[KEY_HOME_CHANNELS]),
   )
 
   override suspend fun setOnboardingCompleted(completed: Boolean) {
@@ -130,6 +135,75 @@ class DataStoreSettingsStore(
     dataStore.edit { prefs -> prefs.remove(KEY_RECENT_SEARCHES) }
   }
 
+  override suspend fun getDismissedRecommendationIds(): Set<Long> =
+    dataStore.data
+      .catch { e ->
+        if (e is IOException) emit(emptyPreferences()) else throw e
+      }
+      .map { prefs -> decodeDismissed(prefs[KEY_DISMISSED_RECOMMENDATIONS]) }
+      .first()
+      .toSet()
+
+  override suspend fun dismissRecommendation(repoId: Long) {
+    if (repoId <= 0L) return
+    dataStore.edit { prefs ->
+      val current = decodeDismissed(prefs[KEY_DISMISSED_RECOMMENDATIONS])
+      if (repoId in current) return@edit
+      // 保留最近 500 个拒绝记录；旧记录被淘汰后对应仓库可重新进入候选。
+      val next = (current + repoId).takeLast(MAX_DISMISSED_RECOMMENDATIONS)
+      prefs[KEY_DISMISSED_RECOMMENDATIONS] = encodeDismissed(next)
+    }
+  }
+
+  override suspend fun restoreRecommendation(repoId: Long) {
+    if (repoId <= 0L) return
+    dataStore.edit { prefs ->
+      val current = decodeDismissed(prefs[KEY_DISMISSED_RECOMMENDATIONS])
+      if (repoId !in current) return@edit
+      val next = current - repoId
+      if (next.isEmpty()) {
+        prefs.remove(KEY_DISMISSED_RECOMMENDATIONS)
+      } else {
+        prefs[KEY_DISMISSED_RECOMMENDATIONS] = encodeDismissed(next)
+      }
+    }
+  }
+
+  override fun observeSelectedInterests(): Flow<List<DiscoverCategory>> =
+    settings.map { it.selectedInterests }.distinctUntilChanged()
+
+  override suspend fun setSelectedInterests(categories: List<DiscoverCategory>) {
+    val normalized =
+      categories
+        .filter { it != DiscoverCategory.FOR_YOU }
+        .distinct()
+        .take(FeedQueries.MAX_PREFERRED_INTERESTS)
+    dataStore.edit { prefs ->
+      if (normalized.isEmpty()) {
+        prefs.remove(KEY_SELECTED_INTERESTS)
+      } else {
+        prefs[KEY_SELECTED_INTERESTS] =
+          json.encodeToString(ListSerializer(String.serializer()), normalized.map { it.key })
+      }
+    }
+  }
+
+  override fun observeHomeChannels(): Flow<List<DiscoverCategory>> =
+    settings.map { it.homeChannels }.distinctUntilChanged()
+
+  override suspend fun setHomeChannels(channels: List<DiscoverCategory>) {
+    val normalized =
+      channels
+        .filter { it != DiscoverCategory.FOR_YOU }
+        .distinct()
+        .take(FeedQueries.MAX_HOME_CHANNELS)
+    dataStore.edit { prefs ->
+      // 显式保存空数组（[]）表示“只保留推荐”；与缺少键时的默认频道区分开。
+      prefs[KEY_HOME_CHANNELS] =
+        json.encodeToString(ListSerializer(String.serializer()), normalized.map { it.key })
+    }
+  }
+
   override suspend fun recordAiUsage(tokens: Long, costMicros: Long?) {
     dataStore.edit { prefs ->
       if (tokens > 0) prefs[KEY_AI_TOTAL_TOKENS] = (prefs[KEY_AI_TOTAL_TOKENS] ?: 0L) + tokens
@@ -156,6 +230,49 @@ class DataStoreSettingsStore(
   private fun encodeSearches(searches: List<String>): String =
     json.encodeToString(ListSerializer(String.serializer()), searches)
 
+  /** 只认当前已知的 6 个内置类型 key；未知/损坏内容忽略，保证旧版本数据不会让推荐崩掉。 */
+  private fun decodeInterests(raw: String?): List<DiscoverCategory> {
+    if (raw.isNullOrBlank()) return emptyList()
+    val keys =
+      runCatching { json.decodeFromString(ListSerializer(String.serializer()), raw) }
+        .getOrDefault(emptyList())
+    return keys
+      .mapNotNull { key ->
+        DiscoverCategory.entries.firstOrNull { it != DiscoverCategory.FOR_YOU && it.key == key }
+      }
+      .distinct()
+      .take(FeedQueries.MAX_PREFERRED_INTERESTS)
+  }
+
+  /**
+   * 主页频道是有序数组；缺少键或内容损坏时回退默认频道，而显式保存的 [] 必须保持为空
+   * （主页只显示“推荐”），所以这里不能用“空列表就回退默认”的逻辑。
+   */
+  private fun decodeHomeChannels(raw: String?): List<DiscoverCategory> {
+    if (raw.isNullOrBlank()) return FeedQueries.DEFAULT_HOME_CHANNELS
+    val keys =
+      runCatching { json.decodeFromString(ListSerializer(String.serializer()), raw) }
+        .getOrDefault(emptyList())
+    return keys
+      .mapNotNull { key ->
+        DiscoverCategory.entries.firstOrNull { it != DiscoverCategory.FOR_YOU && it.key == key }
+      }
+      .distinct()
+      .take(FeedQueries.MAX_HOME_CHANNELS)
+  }
+
+  private fun decodeDismissed(raw: String?): List<Long> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching { json.decodeFromString(ListSerializer(Long.serializer()), raw) }
+      .getOrDefault(emptyList())
+      .filter { it > 0L }
+      .distinct()
+      .takeLast(MAX_DISMISSED_RECOMMENDATIONS)
+  }
+
+  private fun encodeDismissed(ids: List<Long>): String =
+    json.encodeToString(ListSerializer(Long.serializer()), ids)
+
   companion object {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -165,6 +282,10 @@ class DataStoreSettingsStore(
     private val KEY_MODEL = stringPreferencesKey("ai_model")
     private val KEY_TARGET_LANGUAGE = stringPreferencesKey("ai_target_language")
     private val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_searches_json")
+    private val KEY_DISMISSED_RECOMMENDATIONS = stringPreferencesKey("dismissed_recommendations_json")
+    private val KEY_SELECTED_INTERESTS = stringPreferencesKey("selected_interests_json")
+    private val KEY_HOME_CHANNELS = stringPreferencesKey("home_channels_json")
+    private const val MAX_DISMISSED_RECOMMENDATIONS: Int = 500
     private val KEY_AI_TOTAL_TOKENS = longPreferencesKey("ai_total_tokens")
     private val KEY_AI_TOTAL_COST_MICROS = longPreferencesKey("ai_total_cost_micros")
     private val KEY_AI_COST_REPORTED = booleanPreferencesKey("ai_cost_reported")

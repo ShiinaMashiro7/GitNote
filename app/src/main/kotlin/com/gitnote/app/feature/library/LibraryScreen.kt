@@ -27,7 +27,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -56,6 +55,7 @@ import com.gitnote.app.core.common.AppError
 import com.gitnote.app.core.designsystem.components.EmptyState
 import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
+import com.gitnote.app.core.designsystem.components.GitNoteSnackbarHost
 import com.gitnote.app.core.designsystem.components.LoadingState
 import com.gitnote.app.core.designsystem.components.OfflineBanner
 import com.gitnote.app.core.designsystem.components.Pill
@@ -148,8 +148,13 @@ fun LibraryScreen(
   LaunchedEffect(uiState.notice) {
     val notice = uiState.notice
     if (notice != null && noticeText != null) {
-      // 刷新发现更新时在顶部提示；收藏失败等仍需用户注意的操作保留底部提示。
-      val host = if (notice is LibraryNotice.UpdatesAvailable) topSnackbarHostState else snackbarHostState
+      // 刷新结果在顶部提示（有更新 / 已是最新）；收藏失败等仍需用户注意的操作保留底部提示。
+      val host =
+        if (notice is LibraryNotice.UpdatesAvailable || notice is LibraryNotice.Refreshed) {
+          topSnackbarHostState
+        } else {
+          snackbarHostState
+        }
       host.showSnackbar(noticeText)
       onNoticeShown()
     }
@@ -230,11 +235,11 @@ fun LibraryScreen(
         }
       }
     }
-    SnackbarHost(
+    GitNoteSnackbarHost(
       hostState = topSnackbarHostState,
-      modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+      modifier = Modifier.align(Alignment.TopCenter),
     )
-    SnackbarHost(
+    GitNoteSnackbarHost(
       hostState = snackbarHostState,
       modifier = Modifier.align(Alignment.BottomCenter),
     )
@@ -277,10 +282,11 @@ private fun ActiveSource(
     }
 
   if (bannerText != null) {
+    val retry = stringResource(R.string.gn_action_retry)
     if (refreshError is AppError.Offline) {
-      OfflineBanner(text = bannerText)
+      OfflineBanner(text = bannerText, actionLabel = retry, onAction = onRetryLoad)
     } else {
-      StaleBanner(text = bannerText)
+      StaleBanner(text = bannerText, actionLabel = retry, onAction = onRetryLoad)
     }
   }
 
@@ -841,4 +847,5 @@ private fun libraryNoticeText(notice: LibraryNotice?): String? =
     LibraryNotice.SaveFailed -> stringResource(R.string.library_notice_save_failed)
     is LibraryNotice.UpdatesAvailable ->
       stringResource(R.string.library_notice_updates_available, notice.count)
+    LibraryNotice.Refreshed -> stringResource(R.string.library_notice_refreshed)
   }

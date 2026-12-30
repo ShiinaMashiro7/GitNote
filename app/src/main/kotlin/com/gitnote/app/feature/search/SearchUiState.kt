@@ -34,11 +34,15 @@ data class SearchUiState(
   val repoRefreshInFlight: Boolean = false,
   val stale: Boolean = false,
   val offline: Boolean = false,
+  /** 仓库结果已有缓存时最近一次刷新失败的具体原因；横幅据此区分超时/限流/HTTP 等并展示重试。 */
+  val refreshError: AppError? = null,
   val repoError: AppError? = null,
   val loadMoreError: AppError? = null,
   val authorsLoading: Boolean = false,
   val authorsError: AppError? = null,
   val bookmarkFailed: Boolean = false,
+  /** 用户主动刷新仓库结果成功的一次性提示标记；由 UI 消费后调用 consumeNotice 清除。 */
+  val refreshSucceeded: Boolean = false,
 ) {
   /** 已经执行过搜索（仓库或作者）。 */
   val hasActiveSearch: Boolean

@@ -8,6 +8,12 @@
     <string name="settings_error_not_configured">当前设备不支持该功能</string>
 
     <!-- “我的”页设置入口 -->
+    <string name="profile_row_preferences">喜好设置</string>
+    <string name="profile_hint_preferences_auto">自动推断</string>
+    <string name="profile_preferences_dialog_title">喜好设置</string>
+    <string name="profile_preferences_dialog_description">选择想看的类型，只用于“推荐”。不选任何类型时，会根据本机的收藏、Star 与浏览记录自动判断；最多 %1$d 个。</string>
+    <string name="profile_preferences_reset">恢复自动</string>
+    <string name="profile_preferences_empty">未选择 = 自动推断</string>
     <string name="profile_row_network_settings">网络设置</string>
     <string name="profile_hint_network_proxy_on">HTTP 代理 %1$s:%2$d</string>
     <string name="profile_hint_network_proxy_off">未启用（跟随系统）</string>
@@ -18,9 +24,9 @@
     <!-- 网络设置 -->
     <string name="network_settings_title">网络设置</string>
     <string name="network_settings_heading">网络代理</string>
-    <string name="network_settings_intro">为 GitHub 接口、AI 服务和图片请求设置 HTTP 代理，保存后立即生效。关闭时跟随系统网络设置；这里不修改系统代理，也不影响本地语言包下载。</string>
+    <string name="network_settings_intro">为 GitHub 接口、AI 服务和图片请求设置 HTTP 代理，保存后立即生效。关闭时使用系统默认网络/代理设置；这里不修改系统代理，也不影响系统浏览器中的 GitHub 授权页和本地语言包下载。</string>
     <string name="network_settings_enable_title">使用代理</string>
-    <string name="network_settings_enable_hint">仅对本 App 的 HTTP 请求生效（包括 GitHub、AI 与图片）</string>
+    <string name="network_settings_enable_hint">仅对本 App 的 OkHttp 请求生效（GitHub API、Trending、令牌刷新、AI 与图片）</string>
     <string name="network_settings_host_label">代理主机</string>
     <string name="network_settings_host_placeholder">例如 192.168.1.10 或 proxy.example.com</string>
     <string name="network_settings_host_support">只填域名或 IP，不要包含 http:// 或 https://；不支持代理认证。</string>
@@ -30,7 +36,7 @@
     <string name="network_settings_saving">正在保存…</string>
     <string name="network_settings_saved_enabled">代理设置已保存，后续网络请求会使用 %1$s:%2$d</string>
     <string name="network_settings_saved_disabled">已关闭 App 内代理，后续请求将跟随系统网络设置</string>
-    <string name="network_settings_note">说明：本地翻译（ML Kit）的语言包由 Google Play 服务下载，不会经过这里的代理。当前仅支持无认证的 HTTP/HTTPS 代理。</string>
+    <string name="network_settings_note">说明：GitHub 授权页在系统浏览器打开，网页请求不受这里的代理影响；本地翻译（ML Kit）的语言包由 Google Play 服务下载，也不经过这里的代理。当前仅支持无认证的 HTTP/HTTPS 代理，必须能建立 CONNECT 隧道；纯 SOCKS 端口不可用。</string>
 
     <!-- 翻译设置 -->
     <string name="translation_settings_title">翻译设置</string>

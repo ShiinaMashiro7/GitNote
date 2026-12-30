@@ -20,7 +20,6 @@
     <string name="author_coverage_partial">当前排序仅覆盖已载入的 %1$d 个仓库，继续加载可扩大排序范围</string>
     <string name="author_coverage_full">已载入全部 %1$d 个仓库</string>
     <string name="author_loading_more">正在加载更多…</string>
-    <string name="author_load_more_retry">加载更多失败，点击重试</string>
     <string name="author_empty_title">暂无仓库</string>
     <string name="author_empty_message">该作者暂无可展示的仓库。</string>
     <string name="author_empty_refresh">刷新</string>
@@ -32,6 +31,7 @@
     <string name="author_meta_forks">Fork %1$s</string>
     <string name="author_cached_offline">当前离线，显示已缓存仓库</string>
     <string name="author_cached_stale">内容可能不是最新，已显示缓存仓库</string>
+    <string name="author_cached_timeout">刷新超时，已显示缓存仓库</string>
     <string name="author_error_offline">当前离线，暂无缓存仓库</string>
 
     <!-- 项目详情（detail_ 前缀） -->
@@ -70,6 +70,8 @@
     <string name="detail_star_cancel">取消</string>
     <string name="detail_action_cancel">取消</string>
     <string name="detail_stale_repo">内容可能不是最新，已显示缓存内容</string>
+    <string name="detail_stale_repo_timeout">刷新超时，已显示缓存内容</string>
+    <string name="detail_readme_stale_timeout">README 更新超时，已显示缓存内容</string>
     <string name="detail_cached_offline">当前离线，显示已缓存内容</string>
     <string name="detail_error_offline">当前离线，且没有可用的缓存内容</string>
     <string name="detail_error_not_found">内容不存在或已被删除</string>

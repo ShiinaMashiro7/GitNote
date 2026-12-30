@@ -219,7 +219,7 @@ if ((WRITE_LOCAL_PROPERTIES)); then
   set_property "$LOCAL_PROPS" "gitnote.releaseStorePassword" "$escaped_password"
   set_property "$LOCAL_PROPS" "gitnote.releaseKeyPassword" "$escaped_password"
   chmod 600 "$LOCAL_PROPS"
-  echo "已更新本地配置：$LOCAL_PROPS（未入库）"
+  echo "已更新配置"
 else
   cat <<EOF
 

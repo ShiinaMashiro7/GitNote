@@ -74,9 +74,15 @@ class AuthorViewModel(
     if (pageJob?.isActive == true) return
     _uiState.update { state ->
       if (initial) {
-        state.copy(loading = true, refreshFailed = false, refreshError = null, loadMoreFailed = false)
+        state.copy(
+          loading = true,
+          refreshFailed = false,
+          refreshError = null,
+          loadMoreFailed = false,
+          loadMoreError = null,
+        )
       } else {
-        state.copy(loadingMore = true, loadMoreFailed = false)
+        state.copy(loadingMore = true, loadMoreFailed = false, loadMoreError = null)
       }
     }
     pageJob =
@@ -96,6 +102,7 @@ class AuthorViewModel(
                 loading = false,
                 loadingMore = false,
                 loadMoreFailed = false,
+                loadMoreError = null,
                 refreshFailed = false,
                 refreshError = null,
                 initialLoadDone = true,
@@ -114,7 +121,9 @@ class AuthorViewModel(
                 )
               }
             } else {
-              _uiState.update { it.copy(loadingMore = false, loadMoreFailed = true) }
+              _uiState.update {
+                it.copy(loadingMore = false, loadMoreFailed = true, loadMoreError = result.error)
+              }
             }
           }
         }

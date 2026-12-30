@@ -490,6 +490,54 @@ class HotViewModelTest {
   }
 
   @Test
+  fun search_refreshTimeout_withCache_keepsErrorTypeForBanner() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, force ->
+      if (force) {
+        AppResult.Failure(AppError.Timeout)
+      } else {
+        AppResult.Success(PageResult(page = page, hasMore = true))
+      }
+    }
+    val pageOne = repo.pageFlow(todayQuery(), 1)
+    val viewModel = HotViewModel(repo, FakeTimeProvider(FIXED_NOW))
+    viewModel.selectSource(HotSource.SEARCH)
+    pageOne.value = listOf(repoCard(1), repoCard(2))
+
+    viewModel.onPullRefresh()
+
+    val state = viewModel.state.value
+    assertEquals(AppError.Timeout, state.refreshError)
+    assertTrue(state.stale)
+    assertFalse(state.offline)
+    assertFalse(state.refreshSucceeded)
+    assertNull(state.error)
+    assertEquals(listOf(1L, 2L), state.cards.map { it.repo.id })
+  }
+
+  @Test
+  fun search_pullRefreshSuccess_setsConsumableNotice_andAutoRefreshStaysQuiet() = runTest {
+    val repo = TestRepository()
+    repo.refreshHandler = { _, _, page, _ -> AppResult.Success(PageResult(page = page, hasMore = false)) }
+    val pageOne = repo.pageFlow(todayQuery(), 1)
+    val viewModel = HotViewModel(repo, FakeTimeProvider(FIXED_NOW))
+    viewModel.selectSource(HotSource.SEARCH)
+    pageOne.value = listOf(repoCard(1))
+
+    assertFalse(viewModel.state.value.refreshSucceeded)
+
+    viewModel.onPullRefresh()
+    assertTrue(viewModel.state.value.refreshSucceeded)
+    assertNull(viewModel.state.value.refreshError)
+
+    viewModel.consumeNotice()
+    assertFalse(viewModel.state.value.refreshSucceeded)
+
+    viewModel.retry()
+    assertFalse(viewModel.state.value.refreshSucceeded)
+  }
+
+  @Test
   fun search_refreshFailure_withoutCache_showsError() = runTest {
     val repo = TestRepository()
     repo.refreshHandler = { _, _, _, _ -> AppResult.Failure(AppError.Timeout) }

@@ -201,10 +201,24 @@ fun DetailScreen(
       ) {
         if (state.repoRefreshFailed) {
           item(key = "detail-banner") {
+            val retry = stringResource(R.string.gn_action_retry)
             if (state.repoError is AppError.Offline) {
-              OfflineBanner(text = stringResource(R.string.detail_cached_offline))
+              OfflineBanner(
+                text = stringResource(R.string.detail_cached_offline),
+                actionLabel = retry,
+                onAction = onRetry,
+              )
             } else {
-              StaleBanner(text = stringResource(R.string.detail_stale_repo))
+              StaleBanner(
+                text =
+                  if (state.repoError is AppError.Timeout) {
+                    stringResource(R.string.detail_stale_repo_timeout)
+                  } else {
+                    stringResource(R.string.detail_stale_repo)
+                  },
+                actionLabel = retry,
+                onAction = onRetry,
+              )
             }
           }
         }
@@ -532,7 +546,7 @@ private fun LazyListScope.detailReadmeItems(
     item(key = "detail-readme-translation-hint") {
       Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
         if (state.readmeRefreshFailed) {
-          StaleBanner(text = stringResource(R.string.detail_readme_stale))
+          DetailReadmeStaleBanner(error = state.readmeError, onRetry = onRetryReadme)
           Spacer(Modifier.height(8.dp))
         }
         if (state.readmeRefreshing) {
@@ -566,7 +580,12 @@ private fun LazyListScope.detailReadmeItems(
     }
   } else {
     item(key = "detail-readme-original") {
-      DetailReadmeOriginal(state = state, readme = readme, baseUrl = baseUrl)
+      DetailReadmeOriginal(
+        state = state,
+        readme = readme,
+        baseUrl = baseUrl,
+        onRetryReadme = onRetryReadme,
+      )
     }
   }
   if (readme.isTruncated) {
@@ -729,10 +748,11 @@ private fun DetailReadmeOriginal(
   state: DetailUiState,
   readme: Readme,
   baseUrl: String?,
+  onRetryReadme: () -> Unit,
 ) {
   Column(modifier = Modifier.fillMaxWidth()) {
     if (state.readmeRefreshFailed) {
-      StaleBanner(text = stringResource(R.string.detail_readme_stale))
+      DetailReadmeStaleBanner(error = state.readmeError, onRetry = onRetryReadme)
       Spacer(Modifier.height(8.dp))
     }
     if (state.readmeRefreshing) {
@@ -749,6 +769,27 @@ private fun DetailReadmeOriginal(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
       baseUrl = baseUrl,
     )
+  }
+}
+
+/** README 自动/手动更新失败但保留原文时的提示条：区分离线、超时与其它失败，并可直接重试。 */
+@Composable
+private fun DetailReadmeStaleBanner(
+  error: AppError?,
+  onRetry: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val retry = stringResource(R.string.gn_action_retry)
+  val text =
+    when (error) {
+      AppError.Offline -> stringResource(R.string.detail_cached_offline)
+      AppError.Timeout -> stringResource(R.string.detail_readme_stale_timeout)
+      else -> stringResource(R.string.detail_readme_stale)
+    }
+  if (error is AppError.Offline) {
+    OfflineBanner(modifier = modifier, text = text, actionLabel = retry, onAction = onRetry)
+  } else {
+    StaleBanner(modifier = modifier, text = text, actionLabel = retry, onAction = onRetry)
   }
 }
 

@@ -34,7 +34,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -64,12 +63,11 @@ import com.gitnote.app.core.common.githubAvatarUrl
 import com.gitnote.app.core.designsystem.components.EmptyState
 import com.gitnote.app.core.designsystem.components.ErrorState
 import com.gitnote.app.core.designsystem.components.GitNoteIconButton
-import com.gitnote.app.core.designsystem.components.OfflineBanner
+import com.gitnote.app.core.designsystem.components.GitNoteSnackbarHost
 import com.gitnote.app.core.designsystem.components.PillTab
 import com.gitnote.app.core.designsystem.components.PillTabStyle
 import com.gitnote.app.core.designsystem.components.PrefetchImagesEffect
 import com.gitnote.app.core.designsystem.components.RepoCardView
-import com.gitnote.app.core.designsystem.components.StaleBanner
 import com.gitnote.app.core.designsystem.icons.GitNoteIcons
 import com.gitnote.app.core.designsystem.theme.GitNoteFeedBackground
 import com.gitnote.app.core.designsystem.theme.GitNoteInk
@@ -78,6 +76,9 @@ import com.gitnote.app.core.designsystem.theme.GitNoteMuted
 import com.gitnote.app.core.designsystem.theme.GitNoteRed
 import com.gitnote.app.core.designsystem.theme.GitNoteSoft
 import com.gitnote.app.core.designsystem.theme.GitNoteSurface
+import com.gitnote.app.feature.feed.FeedRefreshErrorBanner
+import com.gitnote.app.feature.feed.feedErrorText
+import com.gitnote.app.feature.feed.feedLoadMoreErrorText
 
 /**
  * 热门页纯 UI：顶部左侧为时间范围筛选按钮（今天/七天/三十天/总共），其后为“仓库趋势榜”
@@ -104,9 +105,16 @@ internal fun HotScreen(
 ) {
   val snackbarHostState = remember { SnackbarHostState() }
   val bookmarkFailedText = stringResource(R.string.feed_bookmark_failed)
-  LaunchedEffect(state.bookmarkFailed) {
-    if (state.bookmarkFailed) {
-      snackbarHostState.showSnackbar(bookmarkFailedText)
+  val refreshSucceededText = stringResource(R.string.feed_refresh_success)
+  LaunchedEffect(state.bookmarkFailed, state.refreshSucceeded) {
+    val message =
+      when {
+        state.bookmarkFailed -> bookmarkFailedText
+        state.refreshSucceeded -> refreshSucceededText
+        else -> null
+      }
+    if (message != null) {
+      snackbarHostState.showSnackbar(message)
       onNoticeShown()
     }
   }
@@ -137,7 +145,7 @@ internal fun HotScreen(
         when {
           state.showSkeleton -> HotSkeleton()
           state.cards.isEmpty() && state.error != null -> HotScrollableMessage {
-            ErrorState(message = hotErrorText(state.error), onRetry = onRetry)
+            ErrorState(message = feedErrorText(state.error), onRetry = onRetry)
           }
           state.cards.isEmpty() -> {
             if (state.source == HotSource.TRENDING && state.period == HotPeriod.ALL) {
@@ -185,7 +193,7 @@ internal fun HotScreen(
           }
           else -> {
             Column(modifier = Modifier.fillMaxSize()) {
-              HotStatusBanner(stale = state.stale, offline = state.offline)
+              FeedRefreshErrorBanner(error = state.refreshError, onRetry = onRetry)
               HotGrid(
                 state = state,
                 onRepoClick = onRepoClick,
@@ -200,9 +208,9 @@ internal fun HotScreen(
         }
       }
     }
-    SnackbarHost(
+    GitNoteSnackbarHost(
       hostState = snackbarHostState,
-      modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 8.dp),
+      modifier = Modifier.align(Alignment.BottomCenter),
     )
   }
 }
@@ -366,7 +374,7 @@ private fun HotGrid(
         hasMore = state.hasMore,
         isLoadingMore = state.isLoadingMore,
         refreshInFlight = state.refreshInFlight,
-        loadMoreFailed = state.loadMoreError != null,
+        loadMoreError = state.loadMoreError,
         cardCount = state.cards.size,
         onLoadMore = onLoadMore,
         onRetryLoadMore = onRetryLoadMore,
@@ -418,7 +426,7 @@ private fun HotFooter(
   hasMore: Boolean,
   isLoadingMore: Boolean,
   refreshInFlight: Boolean,
-  loadMoreFailed: Boolean,
+  loadMoreError: AppError?,
   cardCount: Int,
   onLoadMore: () -> Unit,
   onRetryLoadMore: () -> Unit,
@@ -428,8 +436,8 @@ private fun HotFooter(
     contentAlignment = Alignment.Center,
   ) {
     when {
-      loadMoreFailed -> Text(
-        text = stringResource(R.string.feed_load_more_failed),
+      loadMoreError != null -> Text(
+        text = feedLoadMoreErrorText(loadMoreError),
         color = GitNoteRed,
         fontSize = 12.5.sp,
         lineHeight = 18.sp,
@@ -468,14 +476,6 @@ private fun HotLoadingMoreRow() {
       fontSize = 12.sp,
       lineHeight = 17.sp,
     )
-  }
-}
-
-@Composable
-private fun HotStatusBanner(stale: Boolean, offline: Boolean, modifier: Modifier = Modifier) {
-  when {
-    offline -> OfflineBanner(modifier = modifier, text = stringResource(R.string.feed_banner_offline))
-    stale -> StaleBanner(modifier = modifier, text = stringResource(R.string.feed_banner_stale))
   }
 }
 
@@ -550,15 +550,3 @@ private fun hotPeriodLabel(period: HotPeriod): String =
       HotPeriod.ALL -> R.string.feed_period_all
     },
   )
-
-@Composable
-private fun hotErrorText(error: AppError): String =
-  when (error) {
-    AppError.Offline -> stringResource(R.string.feed_error_offline)
-    AppError.Timeout -> stringResource(R.string.feed_error_timeout)
-    is AppError.RateLimited -> stringResource(R.string.feed_error_rate_limited)
-    AppError.Unauthorized -> stringResource(R.string.feed_error_unauthorized)
-    AppError.NotFound -> stringResource(R.string.feed_error_not_found)
-    is AppError.Http -> stringResource(R.string.feed_error_http, error.code)
-    else -> stringResource(R.string.feed_error_unknown)
-  }

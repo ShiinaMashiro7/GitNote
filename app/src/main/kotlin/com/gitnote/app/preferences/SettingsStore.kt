@@ -1,8 +1,11 @@
 package com.gitnote.app.preferences
 
+import com.gitnote.app.core.common.DiscoverCategory
+import com.gitnote.app.core.common.FeedQueries
 import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.TranslationEngine
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * 应用设置（DataStore Preferences）。不保存任何凭证：`AppSettings.keyConfigured` 恒为 false，
@@ -47,6 +50,30 @@ interface SettingsStore {
   suspend fun addRecentSearch(query: String)
 
   suspend fun clearRecentSearches()
+
+  /**
+   * 推荐里明确点过“不感兴趣”的仓库 ID。只影响推荐，不写入 Library 的隐藏列表；
+   * 默认实现用于不关心推荐的测试替身，真实实现由 DataStore 持久化。
+   */
+  suspend fun getDismissedRecommendationIds(): Set<Long> = emptySet()
+
+  /** 记录不再推荐该仓库；调用方负责校验 repoId 并做后续候选过滤。 */
+  suspend fun dismissRecommendation(repoId: Long) {}
+
+  /** 撤销“不感兴趣”。 */
+  suspend fun restoreRecommendation(repoId: Long) {}
+
+  /** 设置里“喜好设置”的有序类型数组；默认空数组（自动推断），测试替身可按需覆盖。 */
+  fun observeSelectedInterests(): Flow<List<DiscoverCategory>> = flowOf(emptyList())
+
+  /** 保存“喜好设置”的有序选择；空数组表示恢复自动推断，超过上限由真实实现截断并去重。 */
+  suspend fun setSelectedInterests(categories: List<DiscoverCategory>) {}
+
+  /** 主页频道（有序、不含“推荐”）；默认返回内置默认频道，测试替身可按需覆盖。 */
+  fun observeHomeChannels(): Flow<List<DiscoverCategory>> = flowOf(FeedQueries.DEFAULT_HOME_CHANNELS)
+
+  /** 保存主页频道数组（有序）；空数组表示主页只保留“推荐”。 */
+  suspend fun setHomeChannels(channels: List<DiscoverCategory>) {}
 
   /**
    * 累加 AI 用量（仅对服务商实际返回用量的非缓存调用调用）：
