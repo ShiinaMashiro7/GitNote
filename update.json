@@ -1,43 +1,44 @@
 {
   "schema": 1,
-  "version": "0.0.2",
-  "tag": "0.0.2",
-  "title": "GitNote 0.0.2",
-  "publishedAt": "2026-12-30T16:55:52Z",
-  "releaseUrl": "https://github.com/ShiinaMashiro7/GitNote/releases/tag/0.0.2",
+  "version": "0.0.3",
+  "tag": "0.0.3",
+  "title": "GitNote 0.0.3",
+  "publishedAt": "2026-12-31T10:39:04Z",
+  "releaseUrl": "https://github.com/ShiinaMashiro7/GitNote/releases/tag/0.0.3",
   "notes": [
-    "新增本地个性化发现、27 个内置主题和自定义中文主题",
-    "支持首页频道和推荐喜好分别编辑，频道可以拖动排序",
-    "发现页支持每页 24 条、连续加载、下拉刷新和回到顶部",
-    "新增五步首次启动引导，精简 AI、翻译和网络设置",
-    "翻译缺少 API Key 或语言包时会明确提示",
-    "修复 GitHub Star 同步和发现页分页问题"
+    "新增可配置的版本清单和应用内检查更新页面，显示版本号与功能日志",
+    "更新检查支持 GitHub 登录 Token、ETag 和本地缓存，降低匿名请求频率",
+    "移除内置标签的 Star 门槛、自动猜喜好、本地画像排序和推荐理由",
+    "发现页按用户选择的 Topic 查询，留空时使用综合结果",
+    "统一「不感兴趣」和「隐藏项目」，可在已隐藏项目中恢复",
+    "修复首次引导、首页频道编辑和喜好设置中快速下滑导致标签面板抖动",
+    "精简 README，补充更新清单配置和构建说明"
   ],
   "assets": [
     {
       "abi": "arm64-v8a",
-      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.2/gitnote-0.0.2-arm64-v8a.apk",
-      "sha256": "c96e4b88cc2560c9759b9362c063391e5d2dd085e17ed59dd16483b029914c8e"
+      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.3/gitnote-0.0.3-arm64-v8a.apk",
+      "sha256": "9245e9049af177c6cd56fe8a5a29f9efcb2237f43ff288df08d34317d8123ee8"
     },
     {
       "abi": "armeabi-v7a",
-      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.2/gitnote-0.0.2-armeabi-v7a.apk",
-      "sha256": "908440fd5dd889ecf9bcb3f84e2cb86bf27ad6f26b005bf19e0c85e832d0f4fa"
+      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.3/gitnote-0.0.3-armeabi-v7a.apk",
+      "sha256": "a59664f292e815104cfce9f2e8d2444ac4409adcce4f5bf606694cb9fcf40964"
     },
     {
       "abi": "x86",
-      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.2/gitnote-0.0.2-x86.apk",
-      "sha256": "407160912c2a2529ae822f7017017e013abf96a76861ce295773a4f00bc1836f"
+      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.3/gitnote-0.0.3-x86.apk",
+      "sha256": "d1a02a3c9c911694511e17f4d9c8782adc0f525d5c4280d413f97eb552d9459b"
     },
     {
       "abi": "x86_64",
-      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.2/gitnote-0.0.2-x86_64.apk",
-      "sha256": "4c08bff4a8998aea0451dc501f667236c05f16746ec5626502d327bf20db0c44"
+      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.3/gitnote-0.0.3-x86_64.apk",
+      "sha256": "0abd17077c681a5ee1f01da7a7693406cbb8f6be87179786f4d69e968c52a476"
     },
     {
       "abi": "universal",
-      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.2/gitnote-0.0.2-universal.apk",
-      "sha256": "778c6164ed20f2559334b919a04bb800fdee0b2a0a5fd6f8029844eec8aeccf4"
+      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.3/gitnote-0.0.3-universal.apk",
+      "sha256": "143a8083f2f84fb267f51065b8c2f5d2bfaa4a29d9d163e3688d232baebc314c"
     }
   ]
 }
