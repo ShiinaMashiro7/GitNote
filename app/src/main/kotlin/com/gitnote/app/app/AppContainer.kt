@@ -7,6 +7,7 @@ import com.gitnote.app.BuildConfig
 import com.gitnote.app.core.common.ReadmeMedia
 import com.gitnote.app.core.network.DynamicProxySelector
 import com.gitnote.app.core.network.NetworkProxyConfig
+import com.gitnote.app.core.update.UpdateChecker
 import com.gitnote.app.data.local.GitNoteDatabase
 import com.gitnote.app.data.remote.ai.AiClient
 import com.gitnote.app.data.remote.github.GitHubAuthClient
@@ -110,6 +111,16 @@ class AppContainer(application: Application) {
 
   val aiClient: AiClient by lazy { AiClient(okHttpClient) }
 
+  val updateChecker: UpdateChecker by lazy {
+    UpdateChecker(
+      context = appContext,
+      httpClient = okHttpClient,
+      manifestUrl = BuildConfig.UPDATE_MANIFEST_URL,
+      currentVersion = BuildConfig.VERSION_NAME,
+      tokenProvider = { githubTokenManager.token() },
+    )
+  }
+
   /** ML Kit 端侧翻译：语言包由 Google Play 服务下载，不走上面的 OkHttp 代理。 */
   private val localTranslationBackend by lazy { MlKitLocalTranslationBackend() }
 
@@ -142,6 +153,10 @@ class AppContainer(application: Application) {
     appScope.launch {
       runCatching { repository.ensureInitialized() }
         .onFailure { Log.w(TAG, "repository init failed: ${it.javaClass.simpleName}") }
+    }
+    appScope.launch {
+      runCatching { updateChecker.check() }
+        .onFailure { Log.w(TAG, "update check failed: ${it.javaClass.simpleName}") }
     }
     // 监听代理设置并更新动态 ProxySelector；首次加载前仍跟随系统网络。
     appScope.launch {

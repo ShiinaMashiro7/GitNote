@@ -49,6 +49,7 @@ import com.gitnote.app.feature.onboarding.OnboardingScreen
 import com.gitnote.app.feature.profile.ProfileRoute
 import com.gitnote.app.feature.settings.NetworkSettingsRoute
 import com.gitnote.app.feature.settings.TranslationSettingsRoute
+import com.gitnote.app.feature.update.UpdateRoute
 import com.gitnote.app.feature.search.SearchRoute
 
 /**
@@ -151,6 +152,9 @@ private fun MainShell(
   val openTranslationSettings: () -> Unit = {
     navController.navigate(TranslationSettings) { launchSingleTop = true }
   }
+  val openUpdate: () -> Unit = {
+    navController.navigate(AppUpdate) { launchSingleTop = true }
+  }
   val openExternal: (String) -> Unit = { url ->
     if (url.startsWith("https://")) {
       runCatching { uriHandler.openUri(url) }
@@ -224,11 +228,13 @@ private fun MainShell(
         ProfileRoute(
           repository = repository,
           demoData = container.demoData,
+          updateChecker = container.updateChecker,
           onOpenHistory = { navController.navigate(History) { launchSingleTop = true } },
           onOpenHidden = { navController.navigate(HiddenRepos) { launchSingleTop = true } },
           onOpenAiSettings = openAiSettings,
           onOpenNetworkSettings = openNetworkSettings,
           onOpenTranslationSettings = openTranslationSettings,
+          onOpenUpdate = openUpdate,
           onOpenGitHubAuth = openAuth,
           onOpenLibrary = { navigateTab(MainTab.LIBRARY) },
         )
@@ -313,6 +319,9 @@ private fun MainShell(
           onBack = { navController.popBackStack() },
           onDone = { navController.popBackStack() },
         )
+      }
+      composable<AppUpdate> {
+        UpdateRoute(checker = container.updateChecker, onBack = { navController.popBackStack() })
       }
     }
   }

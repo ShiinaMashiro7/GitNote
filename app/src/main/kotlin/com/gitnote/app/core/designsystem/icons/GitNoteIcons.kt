@@ -147,6 +147,11 @@ object GitNoteIcons {
     strokeIcon("ArrowDown", "M12 4v16m-6-6 6 6 6-6")
   }
 
+  /** 下载。 */
+  val Download: ImageVector by lazy {
+    strokeIcon("Download", "M12 3v12m-5-5 5 5 5-5M5 21h14")
+  }
+
   /** 筛选（漏斗）。 */
   val Filter: ImageVector by lazy {
     strokeIcon("Filter", "M3 5h18l-7 8v6l-4 2v-8Z")

@@ -50,6 +50,7 @@ app/schemas/                      Room 导出的数据库 schema
 | 翻译 | 按章节分块懒翻译；支持 AI 与 ML Kit 本地引擎，失败分块只在用户点击重试时重发；缺少当前引擎依赖时在“译文”入口直接提示并停留在原文。 |
 | 收藏与历史 | 本地收藏、GitHub Star、最近看过、隐藏项目及更新标记；底部角标统计有更新的收藏/Star。 |
 | 设置与数据 | 网络代理、翻译设置、AI 配置、清除缓存、清除个人数据；debug 构建额外提供演示数据入口。 |
+| 更新 | 从构建注入的 HTTPS manifest 读取版本、更新日志和 APK 地址，使用 GitHub Token（若已登录）、ETag 与本地缓存降低请求频率。 |
 
 ### 发现页取数
 
@@ -104,6 +105,7 @@ app/schemas/                      Room 导出的数据库 schema
 - APK 按 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64` 拆分并保留 universal 包。`packaging.jniLibs` 只设置不压缩，不使用 `keepDebugSymbols`：AGP 9.1.1 下 `keepDebugSymbols += "**/*.so"` 会让 64 位 split/universal 包漏打 `libtranslate_jni.so`；升级 AGP 后需检查每个 ABI 包都包含该库。
 - 原生库由 ML Kit、DataStore、AndroidX 依赖提供，项目本身没有 NDK/CMake 源码。构建时保持 `.so` 不压缩存储。已核对 debug 与 release 的 ABI split 和 universal 包均包含对应 ABI 的 `libtranslate_jni.so`，且 `zipalign -c -P 16` 通过；升级 AGP 后需复核。
 - 构建产物位于 `app/build/outputs/`。容器构建不依赖宿主的 `local.properties`；本机构建通过 `ANDROID_HOME` 或本地 `local.properties` 指向 SDK。`local.properties`、`.run/` 等机器级文件不入库。发布签名配置只从未跟踪本地文件或环境变量读取，仓库和镜像不保存相关材料。
+- 更新清单地址通过 `GITNOTE_UPDATE_MANIFEST_URL` 环境变量或 `gitnote.updateManifestUrl` Gradle 属性注入 `BuildConfig.UPDATE_MANIFEST_URL`。官方发布流程从同名 GitHub Actions Secret 读取地址。清单是仓库根目录的 `update.json`，包含版本、更新日志、Release 地址和各 ABI APK 的 SHA-256。地址本身是公开 URL，Secret 用于统一管理构建参数。
 - `assembleDebug` / `assembleRelease` 完成后输出构建摘要，包含版本、构建类型、签名方式和 GitHub 登录状态。Release 签名配置完整时使用发布密钥库；四项全部留空时使用本机 debug 密钥（产物可直接安装，仅适合本地使用，不代表官方发布签名）；只填写部分项时在配置阶段报错。`gitnote.githubClientId` 为空时摘要提示应用内 GitHub 登录与 Star 不可用。
 - GitHub Actions 发布流程位于 `.github/workflows/release.yml`，由 `MAJOR.MINOR.PATCH` 或 `vMAJOR.MINOR.PATCH` 标签触发。流程构建并上传各 ABI 的签名 APK 和 `SHA256SUMS`。GitHub Release 使用注释标签的内容作为版本说明，轻量标签使用 GitHub 生成的说明。`versionName` 来自标签，`versionCode` 按 `major * 10000 + minor * 100 + patch` 覆盖注入。
 

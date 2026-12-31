@@ -44,6 +44,12 @@ val githubClientId =
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
 
+val updateManifestUrl =
+  buildConfigValue("GITNOTE_UPDATE_MANIFEST_URL", "gitnote.updateManifestUrl")
+    .ifEmpty { "https://raw.githubusercontent.com/ShiinaMashiro7/GitNote/main/update.json" }
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+
 val releaseStoreFile =
   buildConfigValue("GITNOTE_RELEASE_STORE_FILE", "gitnote.releaseStoreFile")
 val releaseStorePassword =
@@ -77,6 +83,7 @@ android {
     versionName = appVersionName
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
+    buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
   }
 
   signingConfigs {

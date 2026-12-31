@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "version": "0.0.2",
+  "tag": "0.0.2",
+  "title": "GitNote 0.0.2",
+  "publishedAt": "2026-12-30T16:55:52Z",
+  "releaseUrl": "https://github.com/ShiinaMashiro7/GitNote/releases/tag/0.0.2",
+  "notes": [
+    "新增本地个性化发现、27 个内置主题和自定义中文主题",
+    "支持首页频道和推荐喜好分别编辑，频道可以拖动排序",
+    "发现页支持每页 24 条、连续加载、下拉刷新和回到顶部",
+    "新增五步首次启动引导，精简 AI、翻译和网络设置",
+    "翻译缺少 API Key 或语言包时会明确提示",
+    "修复 GitHub Star 同步和发现页分页问题"
+  ],
+  "assets": [
+    {
+      "abi": "arm64-v8a",
+      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.2/gitnote-0.0.2-arm64-v8a.apk",
+      "sha256": "c96e4b88cc2560c9759b9362c063391e5d2dd085e17ed59dd16483b029914c8e"
+    },
+    {
+      "abi": "armeabi-v7a",
+      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.2/gitnote-0.0.2-armeabi-v7a.apk",
+      "sha256": "908440fd5dd889ecf9bcb3f84e2cb86bf27ad6f26b005bf19e0c85e832d0f4fa"
+    },
+    {
+      "abi": "x86",
+      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.2/gitnote-0.0.2-x86.apk",
+      "sha256": "407160912c2a2529ae822f7017017e013abf96a76861ce295773a4f00bc1836f"
+    },
+    {
+      "abi": "x86_64",
+      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.2/gitnote-0.0.2-x86_64.apk",
+      "sha256": "4c08bff4a8998aea0451dc501f667236c05f16746ec5626502d327bf20db0c44"
+    },
+    {
+      "abi": "universal",
+      "url": "https://github.com/ShiinaMashiro7/GitNote/releases/download/0.0.2/gitnote-0.0.2-universal.apk",
+      "sha256": "778c6164ed20f2559334b919a04bb800fdee0b2a0a5fd6f8029844eec8aeccf4"
+    }
+  ]
+}

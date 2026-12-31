@@ -11,6 +11,10 @@
 # When empty, in-app GitHub login and Star actions are unavailable.
 gitnote.githubClientId=
 
+# Public update manifest URL. Release builds receive this through the
+# GITNOTE_UPDATE_MANIFEST_URL GitHub Actions secret.
+# gitnote.updateManifestUrl=https://raw.githubusercontent.com/ShiinaMashiro7/GitNote/main/update.json
+
 # Release signing. Fill all four values to sign release APKs with your own
 # release keystore; leave all four empty/commented to use the local debug
 # keystore. Generate a keystore with:

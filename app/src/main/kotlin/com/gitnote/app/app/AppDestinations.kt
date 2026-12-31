@@ -50,3 +50,6 @@ data object TranslationSettings
 
 @Serializable
 data object GitHubAuth
+
+@Serializable
+data object AppUpdate

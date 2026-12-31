@@ -6,6 +6,7 @@ name: Release APK
 # - GITNOTE_RELEASE_KEY_ALIAS
 # - GITNOTE_RELEASE_KEY_PASSWORD
 # - GITNOTE_GITHUB_CLIENT_ID
+# - GITNOTE_UPDATE_MANIFEST_URL
 
 on:
   push:
@@ -30,6 +31,7 @@ jobs:
       GITNOTE_RELEASE_KEY_ALIAS: ${{ secrets.GITNOTE_RELEASE_KEY_ALIAS }}
       GITNOTE_RELEASE_KEY_PASSWORD: ${{ secrets.GITNOTE_RELEASE_KEY_PASSWORD }}
       GITNOTE_GITHUB_CLIENT_ID: ${{ secrets.GITNOTE_GITHUB_CLIENT_ID }}
+      GITNOTE_UPDATE_MANIFEST_URL: ${{ secrets.GITNOTE_UPDATE_MANIFEST_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -54,7 +56,7 @@ jobs:
             exit 1
           fi
           version_code=$((10#$major * 10000 + 10#$minor * 100 + 10#$patch))
-          for name in GITNOTE_RELEASE_STORE_PASSWORD GITNOTE_RELEASE_KEY_ALIAS GITNOTE_RELEASE_KEY_PASSWORD GITNOTE_GITHUB_CLIENT_ID; do
+          for name in GITNOTE_RELEASE_STORE_PASSWORD GITNOTE_RELEASE_KEY_ALIAS GITNOTE_RELEASE_KEY_PASSWORD GITNOTE_GITHUB_CLIENT_ID GITNOTE_UPDATE_MANIFEST_URL; do
             if [[ -z "${!name:-}" ]]; then
               echo "Missing repository secret for $name" >&2
               exit 1

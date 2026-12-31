@@ -81,6 +81,8 @@ import com.gitnote.app.core.model.Account
 import com.gitnote.app.core.model.AppSettings
 import com.gitnote.app.core.model.TranslationEngine
 import com.gitnote.app.core.model.TranslationLanguages
+import com.gitnote.app.core.update.UpdateChecker
+import com.gitnote.app.core.update.UpdateStatus
 import com.gitnote.app.domain.repository.DemoDataActions
 import com.gitnote.app.domain.repository.GitNoteRepository
 import java.util.Locale
@@ -95,11 +97,13 @@ import java.util.Locale
 fun ProfileRoute(
   repository: GitNoteRepository,
   demoData: DemoDataActions?,
+  updateChecker: UpdateChecker,
   onOpenHistory: () -> Unit,
   onOpenHidden: () -> Unit,
   onOpenAiSettings: () -> Unit,
   onOpenNetworkSettings: () -> Unit,
   onOpenTranslationSettings: () -> Unit,
+  onOpenUpdate: () -> Unit,
   onOpenGitHubAuth: () -> Unit,
   onOpenLibrary: () -> Unit,
   modifier: Modifier = Modifier,
@@ -107,6 +111,7 @@ fun ProfileRoute(
   val viewModel: ProfileViewModel =
     viewModel(factory = ProfileViewModel.factory(repository, demoData))
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val updateStatus by updateChecker.status.collectAsStateWithLifecycle()
   var showPreferencesDialog by remember { mutableStateOf(false) }
   ProfileScreen(
     state = state,
@@ -117,6 +122,8 @@ fun ProfileRoute(
     onOpenAiSettings = onOpenAiSettings,
     onOpenNetworkSettings = onOpenNetworkSettings,
     onOpenTranslationSettings = onOpenTranslationSettings,
+    onOpenUpdate = onOpenUpdate,
+    updateStatus = updateStatus,
     onOpenPreferences = { showPreferencesDialog = true },
     onRecordHistoryChange = viewModel::setRecordHistory,
     onDebugLoggingChange = viewModel::setDebugLoggingEnabled,
@@ -163,6 +170,8 @@ internal fun ProfileScreen(
   onOpenAiSettings: () -> Unit,
   onOpenNetworkSettings: () -> Unit,
   onOpenTranslationSettings: () -> Unit,
+  onOpenUpdate: () -> Unit,
+  updateStatus: UpdateStatus,
   onOpenPreferences: () -> Unit,
   onRecordHistoryChange: (Boolean) -> Unit,
   onDebugLoggingChange: (Boolean) -> Unit,
@@ -278,6 +287,17 @@ internal fun ProfileScreen(
           hint = translationHint,
           onClick = onOpenTranslationSettings,
           showDivider = true,
+        )
+        ProfileRow(
+          icon = GitNoteIcons.Download,
+          title = stringResource(R.string.profile_row_update),
+          hint =
+            when (updateStatus) {
+              is UpdateStatus.Available -> stringResource(R.string.profile_hint_update_available, updateStatus.manifest.version)
+              is UpdateStatus.Checking -> stringResource(R.string.profile_hint_update_checking)
+              else -> stringResource(R.string.profile_hint_update)
+            },
+          onClick = onOpenUpdate,
         )
         val toggleEnabled = !state.historyTogglePending && !anyBusy
         Row(
